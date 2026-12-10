@@ -41,6 +41,10 @@ jobs:
           # Reject any PR pulling a dep under one of these licenses —
           # incompatible with macontrol's MIT distribution (see LICENSE).
           deny-licenses: AGPL-1.0, AGPL-3.0, GPL-2.0-only, GPL-3.0-only, GPL-2.0, GPL-3.0
+          # trufflehog (AGPL-3.0) only runs as a CI secret scanner in
+          # .github/workflows/trufflehog.yml; it is never linked into or
+          # shipped with the MIT binary, so skip its license check.
+          allow-dependencies-licenses: pkg:githubactions/trufflesecurity/trufflehog
           # Surface a comment on the PR with the diff summary
           # when the gate fires.
           comment-summary-in-pr: on-failure

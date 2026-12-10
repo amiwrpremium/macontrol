@@ -231,7 +231,7 @@ branches:
         contexts:
           - Lint
           - Test (ubuntu-latest)
-          - Test (macos-14)
+          - Test (macos-latest)
           - Build (darwin/arm64)
           - Vulnerability scan
           - Fuzz (short)

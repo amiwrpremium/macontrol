@@ -38,7 +38,7 @@
         "required_status_checks": [
           { "context": "Lint" },
           { "context": "Test (ubuntu-latest)" },
-          { "context": "Test (macos-14)" },
+          { "context": "Test (macos-latest)" },
           { "context": "Build (darwin/arm64)" },
           { "context": "Vulnerability scan" },
           { "context": "Fuzz (short)" },

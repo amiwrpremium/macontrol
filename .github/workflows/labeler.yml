@@ -1,22 +1,21 @@
 name: labeler
 
 # Apply path-based area labels to every PR. The mapping lives in
-# .github/labeler.yml. Runs on pull_request_target so PRs from
-# forks can still be labeled (only the workflow file from the
-# base branch runs; PR head code never executes).
+# .github/labeler.yml. Runs on pull_request: GitHub blocks
+# pull_request_target on public repos by default since 2026-12-02.
+# On pull_request, fork and Dependabot PRs only get a read-only
+# token, so labeling is skipped for them instead of failing.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
   pull-requests: write
 
-# For pull_request_target events, github.ref resolves to refs/heads/<base>
-# (master), which means two simultaneous PRs share a concurrency group and
-# the older one's run gets cancelled when the newer one arrives. Use the PR
-# number when present so the group is per-PR.
+# Key the concurrency group on the PR number so two simultaneous PRs
+# never cancel each other's run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -24,6 +23,9 @@ concurrency:
 jobs:
   label:
     name: apply labels
+    if: |
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Harden runner

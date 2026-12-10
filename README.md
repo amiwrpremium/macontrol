@@ -218,7 +218,7 @@ you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 | Workflow | Triggers | Gates |
 |---|---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | push, PR | lint (golangci-lint v2), test (`-race`, matrix: ubuntu-latest + macos-14), build (darwin/arm64), govulncheck, short fuzz pass |
+| [`ci.yml`](.github/workflows/ci.yml) | push, PR | lint (golangci-lint v2), test (`-race`, matrix: ubuntu-latest + macos-latest), build (darwin/arm64), govulncheck, short fuzz pass |
 | [`codeql.yml`](.github/workflows/codeql.yml) | push, PR, weekly | CodeQL SAST → Security tab |
 | [`gosec.yml`](.github/workflows/gosec.yml) | push, PR | gosec SARIF → Security tab |
 | [`trivy.yml`](.github/workflows/trivy.yml) | push, PR, daily | filesystem + secret + config (IaC) scans → Security tab |
