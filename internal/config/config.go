@@ -48,7 +48,7 @@ import (
 //
 // Field roles:
 //   - TelegramBotToken is the secret @BotFather token. The bot
-//     package passes it to bot.Start.
+//     package passes it to bot.New.
 //   - AllowedUserIDs is the parsed whitelist; the bot's auth
 //     middleware compares each incoming update's sender ID
 //     against this slice (membership, not range).

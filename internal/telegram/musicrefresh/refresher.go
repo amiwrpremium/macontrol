@@ -19,8 +19,9 @@
 //   - [Manager] — the per-process singleton stored on
 //     bot.Deps.MusicRefresh.
 //   - [NewManager] — constructor; bot pointer is wired later via
-//     [Manager.SetBot] because [bot.Deps.Bot] is populated only
-//     after [tgbot.Bot.Start] runs.
+//     [Manager.SetBot] because the Manager is built before the
+//     Telegram client (bot.New calls SetBot once the client
+//     exists).
 //   - [Manager.Start] / [Manager.Stop] / [Manager.Touch] — the
 //     handler-facing API.
 //   - [Placeholder] — the embedded fallback PNG used when
@@ -60,9 +61,9 @@ const DefaultMaxDuration = 10 * time.Minute
 // Lifecycle:
 //   - Constructed once at daemon startup via [NewManager],
 //     stored on bot.Deps.MusicRefresh.
-//   - The bot pointer is wired later via [Manager.SetBot] (the
-//     daemon's pingOnBoot goroutine waits for bot.Bot to be set
-//     by [tgbot.Bot.Start]).
+//   - The bot pointer is wired later via [Manager.SetBot], which
+//     bot.New calls as soon as the Telegram client is built and
+//     before any update (and so any session) can start.
 //   - [Manager.Start] is called from handleMusicOpen after the
 //     initial sendPhoto succeeds.
 //   - [Manager.Stop] is called from the callback router whenever
@@ -70,13 +71,16 @@ const DefaultMaxDuration = 10 * time.Minute
 //     session.
 //
 // Concurrency:
-//   - Public methods serialise on mu. Per-session goroutines
-//     own their own state (msgID, trackID, deadline) and only
-//     interact with the Manager through the cancel func they
-//     received at Start time.
+//   - Public methods serialise on mu. A session's immutable
+//     fields (msgID, deadline, max, done) are set before its
+//     goroutine starts; its mutable tick state (trackID) is
+//     guarded by the session's own tickMu, which also keeps a
+//     [Manager.Refresh] from ticking concurrently with the
+//     session goroutine.
 //
 // Field roles:
-//   - mu serialises every access to active.
+//   - mu serialises every access to active, bot, tick, max, and
+//     each session's touched slot.
 //   - active maps chat ID to its current session.
 //   - music / sound are the read-side data sources for tick
 //     re-renders.
@@ -102,19 +106,33 @@ type Manager struct {
 	max  time.Duration
 }
 
-// session is one chat's active refresher. Owned end-to-end by
-// the goroutine spawned in [Manager.Start]; the Manager only
-// holds a cancel func + bookkeeping for [Manager.Stop] /
-// [Manager.Touch].
+// session is one chat's active refresher, driven by the
+// goroutine spawned in [Manager.Start]. The Manager keeps the
+// pointer in active for [Manager.Stop] / [Manager.Touch] /
+// [Manager.Refresh]; the pointer's identity is what tells an
+// exiting goroutine whether active still holds its own session.
 type session struct {
+	// cancel, stopped, msgID, deadline, and max are set before
+	// the goroutine starts and never written again.
 	cancel   context.CancelFunc
+	stopped  <-chan struct{}
 	msgID    int
-	trackID  string
 	deadline time.Time
+	max      time.Duration
+
+	// done is closed when the session goroutine returns.
+	done chan struct{}
+
+	// tickMu serialises tickOnce calls for this session (the
+	// goroutine's own ticks and [Manager.Refresh]) and guards
+	// trackID.
+	tickMu  sync.Mutex
+	trackID string
 
 	// touched is set by Manager.Touch to push freshly-fetched
 	// state into the next tick without spawning a redundant
 	// nowplaying-cli call. Nil when no fresh state is queued.
+	// Guarded by Manager.mu.
 	touched *touched
 }
 
@@ -147,9 +165,9 @@ func NewManager(musicSvc *music.Service, soundSvc *sound.Service, log *slog.Logg
 	}
 }
 
-// SetBot wires the Telegram client. Called from the daemon
-// after bot.Start populates bot.Deps.Bot. Safe to call
-// multiple times (overwrites the previous pointer).
+// SetBot wires the Telegram client. Called by bot.New right
+// after the client is built. Safe to call multiple times
+// (overwrites the previous pointer).
 func (m *Manager) SetBot(b *tgbot.Bot) {
 	m.mu.Lock()
 	m.bot = b
@@ -196,9 +214,12 @@ func (m *Manager) Start(ctx context.Context, chatID int64, msgID int, initial mu
 	sessCtx, cancel := context.WithCancel(ctx)
 	s := &session{
 		cancel:   cancel,
+		stopped:  sessCtx.Done(),
 		msgID:    msgID,
 		trackID:  initial.TrackID,
 		deadline: time.Now().Add(m.max),
+		max:      m.max,
+		done:     make(chan struct{}),
 	}
 	m.active[chatID] = s
 	tickInterval := m.tick
@@ -252,6 +273,11 @@ func (m *Manager) IsActive(chatID int64) bool {
 // changing action (play, pause, vol-*) so the user sees the
 // outcome without waiting up to one tick interval. No-op when
 // no session exists for chatID.
+//
+// The tick runs on the caller's goroutine but under the
+// session's tickMu, so it waits for an in-flight regular tick
+// instead of racing it, and is skipped if the session was
+// stopped in the meantime.
 func (m *Manager) Refresh(ctx context.Context, chatID int64) {
 	m.mu.Lock()
 	s, ok := m.active[chatID]
@@ -271,6 +297,7 @@ func (m *Manager) Refresh(ctx context.Context, chatID int64) {
 // clean and silences gosec's G118 about an unused-looking
 // cancel func).
 func (m *Manager) run(ctx context.Context, chatID int64, s *session, interval time.Duration) {
+	defer close(s.done)
 	defer s.cancel()
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -278,13 +305,13 @@ func (m *Manager) run(ctx context.Context, chatID int64, s *session, interval ti
 	for {
 		select {
 		case <-ctx.Done():
-			m.evict(chatID)
+			m.evict(chatID, s)
 			return
 		case <-t.C:
 			if time.Now().After(s.deadline) {
 				m.log.Info("music refresh hit max duration; stopping",
-					"chat_id", chatID, "max", m.max)
-				m.evict(chatID)
+					"chat_id", chatID, "max", s.max)
+				m.evict(chatID, s)
 				return
 			}
 			m.tickOnce(ctx, chatID, s)
@@ -292,21 +319,37 @@ func (m *Manager) run(ctx context.Context, chatID int64, s *session, interval ti
 	}
 }
 
-// evict removes the session for chatID from the active map IF
-// the entry still belongs to this goroutine (a Stop+Start race
-// could have replaced it; we don't want to delete the new
-// session). Cancels nothing (the caller is the goroutine that's
-// about to return).
-func (m *Manager) evict(chatID int64) {
+// evict removes s from the active map, but only while it is
+// still the session registered for chatID. [Manager.Start]
+// replaces a chat's session by cancelling the old one and
+// installing a new one; the old goroutine then reaches evict
+// with active[chatID] already pointing at the new session,
+// which must survive. Cancels nothing (the caller is the
+// goroutine that's about to return).
+func (m *Manager) evict(chatID int64, s *session) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.active, chatID)
+	if m.active[chatID] == s {
+		delete(m.active, chatID)
+	}
 }
 
 // tickOnce runs one refresh cycle: pops any queued Touch state,
 // fetches fresh state otherwise, and emits an editMessageCaption
 // (or editMessageMedia on track change).
+//
+// Holds s.tickMu for the whole cycle, so ticks for one session
+// never overlap and trackID is only touched under that lock.
+// Returns without editing when the session has been stopped.
 func (m *Manager) tickOnce(ctx context.Context, chatID int64, s *session) {
+	s.tickMu.Lock()
+	defer s.tickMu.Unlock()
+	select {
+	case <-s.stopped:
+		return
+	default:
+	}
+
 	m.mu.Lock()
 	bot := m.bot
 	queued := s.touched
@@ -375,9 +418,10 @@ func (m *Manager) snapshotForTick(ctx context.Context, chatID int64, queued *tou
 
 // tryEditMedia handles the track-change path: re-fetch with
 // artwork, swap the photo via editMessageMedia, and update the
-// session's lastTrackID. Returns true when the swap succeeded
+// session's trackID. Returns true when the swap succeeded
 // (caller should not also editMessageCaption); false on any
 // failure so the caller falls back to a caption-only edit.
+// Caller must hold s.tickMu.
 func (m *Manager) tryEditMedia(ctx context.Context, bot *tgbot.Bot, chatID int64, s *session, np music.NowPlaying, caption string, kb *models.InlineKeyboardMarkup) bool {
 	fresh, err := m.musicSvc.GetWithArtwork(ctx)
 	if err != nil || fresh.TrackID != np.TrackID {

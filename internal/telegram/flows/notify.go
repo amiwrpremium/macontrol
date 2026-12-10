@@ -21,7 +21,7 @@ import (
 //     osascript fallback) on success so the operator can tell
 //     which path was actually used.
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleNotify] when the user taps "Send
 // notification…".
 func NewSendNotify(svc *notify.Service) Flow {
@@ -84,7 +84,7 @@ func (f *sendNotifyFlow) Handle(ctx context.Context, text string) Response {
 //   - The Say call is synchronous from the service's side: the
 //     ✅ confirmation arrives after speech finishes.
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleNotify] when the user taps "Say…".
 func NewSay(svc *notify.Service) Flow { return &sayFlow{svc: svc} }
 

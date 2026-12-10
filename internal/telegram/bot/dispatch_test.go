@@ -36,7 +36,7 @@ type stubFlowMgr struct {
 func (s *stubFlowMgr) Active(_ int64) (flows.Flow, bool) { return s.flow, s.has }
 func (s *stubFlowMgr) Cancel(_ int64) bool               { s.has = false; return true }
 func (s *stubFlowMgr) Install(_ int64, f flows.Flow)     { s.flow = f; s.has = true }
-func (s *stubFlowMgr) Finish(_ int64)                    { s.has = false }
+func (s *stubFlowMgr) Finish(_ int64, _ flows.Flow)      { s.has = false }
 
 // fakeFlow consumes a single message.
 type fakeFlow struct{ handled bool }
@@ -140,6 +140,7 @@ func TestDispatch_PlainTextNoFlow(t *testing.T) {
 func TestDispatch_PlainTextConsumedByFlow(t *testing.T) {
 	t.Parallel()
 	d := newTestDeps()
+	d.Bot = newRealBot(t)
 	ff := &fakeFlow{}
 	d.Flows = &stubFlowMgr{flow: ff, has: true}
 

@@ -26,7 +26,7 @@ import (
 //     filtered list. Pagination from there goes through the
 //     handler's sc-page case, not back through this flow.
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleTools] when the user taps "🔍 Search" on
 // [keyboards.ToolsShortcutsList].
 func NewShortcutSearch(svc *tools.Service, sm *callbacks.ShortMap) Flow {

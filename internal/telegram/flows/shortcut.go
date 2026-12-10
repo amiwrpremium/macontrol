@@ -20,7 +20,7 @@ import (
 //     ShortcutRun returns once the shortcut process exits, but
 //     the shortcut may have side effects that outlive it.
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleTools] when the user picks the typed-input
 // "run shortcut by name…" entry. The interactive picker
 // (alphabetical browse + search) uses a different code path

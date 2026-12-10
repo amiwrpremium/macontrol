@@ -25,7 +25,7 @@ import (
 //     differ from the requested value if the brightness CLI
 //     clamped or coerced).
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleDisplay] when the user taps "Set exact
 // value…".
 func NewSetBrightness(svc *display.Service) Flow {

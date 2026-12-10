@@ -39,18 +39,20 @@ func handleNotify(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, dat
 		return r.Edit(ctx, q, text, kb)
 
 	case "send":
+		chatID, err := r.callbackChat(ctx, q)
+		if err != nil {
+			return err
+		}
 		r.Ack(ctx, q)
-		chatID := q.Message.Message.Chat.ID
-		f := flows.NewSendNotify(svc)
-		d.FlowReg.Install(chatID, f)
-		return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+		return startFlow(ctx, r, chatID, flows.NewSendNotify(svc))
 
 	case "say":
+		chatID, err := r.callbackChat(ctx, q)
+		if err != nil {
+			return err
+		}
 		r.Ack(ctx, q)
-		chatID := q.Message.Message.Chat.ID
-		f := flows.NewSay(svc)
-		d.FlowReg.Install(chatID, f)
-		return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+		return startFlow(ctx, r, chatID, flows.NewSay(svc))
 	}
 	r.Toast(ctx, q, "Unknown notify action.")
 	return nil

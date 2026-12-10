@@ -50,8 +50,11 @@ func handleMedia(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, data
 
 	case "shot":
 		silent := len(data.Args) > 0 && data.Args[0] == "silent"
+		chatID, err := r.callbackChat(ctx, q)
+		if err != nil {
+			return err
+		}
 		r.Toast(ctx, q, "📷 Capturing…")
-		chatID := q.Message.Message.Chat.ID
 		path, err := svc.Screenshot(ctx, media.ScreenshotOpts{Silent: silent})
 		if err != nil {
 			return r.Send(ctx, chatID, "⚠ screenshot failed: `"+err.Error()+"`\n\n_Did you grant Screen Recording in System Settings?_", nil)
@@ -59,8 +62,11 @@ func handleMedia(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, data
 		return r.SendPhoto(ctx, chatID, path, "📷 screenshot")
 
 	case "photo":
+		chatID, err := r.callbackChat(ctx, q)
+		if err != nil {
+			return err
+		}
 		r.Toast(ctx, q, "📸 Taking photo…")
-		chatID := q.Message.Message.Chat.ID
 		path, err := svc.Photo(ctx)
 		if err != nil {
 			return r.Send(ctx, chatID, "⚠ webcam failed: `"+err.Error()+"`\n\n_Install `brew install imagesnap` and grant Camera permission._", nil)
@@ -68,11 +74,12 @@ func handleMedia(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, data
 		return r.SendPhoto(ctx, chatID, path, "📸 webcam")
 
 	case "record":
+		chatID, err := r.callbackChat(ctx, q)
+		if err != nil {
+			return err
+		}
 		r.Ack(ctx, q)
-		chatID := q.Message.Message.Chat.ID
-		f := flows.NewRecord(svc, chatID, newRecordSender(r, chatID))
-		d.FlowReg.Install(chatID, f)
-		return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+		return startFlow(ctx, r, chatID, flows.NewRecord(svc, chatID, newRecordSender(r, chatID)))
 	}
 	r.Toast(ctx, q, "Unknown media action.")
 	return nil
