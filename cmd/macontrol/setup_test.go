@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -49,4 +52,50 @@ func TestContains_EmptyNeedle(t *testing.T) {
 		return
 	}
 	t.Error("contains should find empty string when present")
+}
+
+// stubServiceStart points HOME at a temp dir (so the plist lands
+// there) and swaps [serviceStart] for a counter, so nothing
+// reaches launchd. Returns the bootstrap count.
+func stubServiceStart(t *testing.T) *int {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	starts := 0
+	orig := serviceStart
+	serviceStart = func() error {
+		starts++
+		return nil
+	}
+	t.Cleanup(func() { serviceStart = orig })
+	return &starts
+}
+
+// TestRunServiceSteps_BootstrapsAtMostOnce covers the wizard
+// bootstrapping the LaunchAgent twice (once on install, again on
+// "Start the daemon now?"), which made the second `launchctl
+// bootstrap` fail and print "⚠ start failed".
+func TestRunServiceSteps_BootstrapsAtMostOnce(t *testing.T) {
+	cases := []struct {
+		name       string
+		input      string // answers: agent, sudoers, start
+		wantPlist  bool
+		wantStarts int
+	}{
+		{"defaults install and start", "\n\n\n", true, 1},
+		{"install but decline start", "y\nn\nn\n", true, 0},
+		{"no agent means no start prompt", "n\nn\n", false, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			starts := stubServiceStart(t)
+			runServiceSteps(bufio.NewReader(strings.NewReader(tc.input)))
+			if *starts != tc.wantStarts {
+				t.Errorf("serviceStart called %d times, want %d", *starts, tc.wantStarts)
+			}
+			_, err := os.Stat(plistPath())
+			if gotPlist := err == nil; gotPlist != tc.wantPlist {
+				t.Errorf("plist written = %v, want %v (stat err: %v)", gotPlist, tc.wantPlist, err)
+			}
+		})
+	}
 }

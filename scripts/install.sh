@@ -43,10 +43,12 @@ else
   mkdir -p "$install_dir"
   case ":$PATH:" in
     *":$install_dir:"*) ;;
-    # The literal $PATH in the printf format is intentional — we're
-    # printing a snippet for the user to paste into their shellrc.
-    # shellcheck disable=SC2016
-    *) printf 'note: %s is not on PATH yet — add `export PATH="%s:$PATH"` to your shell rc.\n' "$install_dir" "$install_dir" ;;
+    *)
+      # The literal $PATH in the printf format is intentional — we're
+      # printing a snippet for the user to paste into their shellrc.
+      # shellcheck disable=SC2016
+      printf 'note: %s is not on PATH yet — add `export PATH="%s:$PATH"` to your shell rc.\n' "$install_dir" "$install_dir"
+      ;;
   esac
 fi
 
@@ -69,10 +71,13 @@ curl -fsSL -o "$tmp/$archive" "$archive_url" || die "archive download failed"
 
 printf 'verifying checksum ...\n'
 curl -fsSL -o "$tmp/checksums.txt" "$checksums_url" || die "checksum download failed"
-(
-  cd "$tmp"
-  grep -F "  $archive" checksums.txt | shasum -a 256 -c - >/dev/null
-) || die "checksum mismatch"
+# checksums.txt also lists the release's SBOM files, whose names start
+# with the archive name (e.g. "$archive.sbom.cdx.json"), so match the
+# filename column exactly rather than by substring.
+expected="$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")"
+[ -n "$expected" ] || die "$archive is not listed in checksums.txt"
+actual="$(shasum -a 256 "$tmp/$archive" | awk '{ print $1 }')"
+[ "$actual" = "$expected" ] || die "checksum mismatch for $archive"
 
 tar -xzf "$tmp/$archive" -C "$tmp"
 install -m 0755 "$tmp/$BIN" "$install_dir/$BIN"
@@ -89,5 +94,5 @@ Next steps:
 
 Optional brew deps for the full feature set:
 
-  brew install brightness blueutil terminal-notifier smctemp imagesnap
+  brew install brightness blueutil terminal-notifier smctemp imagesnap nowplaying-cli
 MSG

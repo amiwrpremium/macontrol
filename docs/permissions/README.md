@@ -70,4 +70,4 @@ Open System Settings → Privacy & Security, find the relevant section
 `macontrol` off. The change is immediate; the next attempt fails.
 
 Sudoers: `sudo rm /etc/sudoers.d/macontrol` removes the narrow entry.
-The five sudo-needing actions then fail with "password required".
+The sudo-needing actions then fail with "password required".

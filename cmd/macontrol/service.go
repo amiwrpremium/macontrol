@@ -117,9 +117,21 @@ func plistPath() string {
 	return filepath.Join(home, "Library", "LaunchAgents", plistName)
 }
 
-// serviceInstall writes the LaunchAgent plist to
-// [plistPath] and immediately calls [serviceStart] to
-// bootstrap it.
+// serviceInstall writes the LaunchAgent plist via
+// [writeLaunchAgentPlist] and immediately calls [serviceStart]
+// to bootstrap it. Backs `macontrol service install`.
+//
+// Returns the first error from either step.
+func serviceInstall() error {
+	if err := writeLaunchAgentPlist(); err != nil {
+		return err
+	}
+	return serviceStart()
+}
+
+// writeLaunchAgentPlist writes the LaunchAgent plist to
+// [plistPath] without loading it. launchd picks it up at the
+// next login; [serviceStart] loads it now.
 //
 // Behavior:
 //  1. Creates ~/Library/LaunchAgents/ with mode 0o750 if it
@@ -132,10 +144,9 @@ func plistPath() string {
 //  4. Writes the plist with mode 0o600 (per launchd's
 //     expectation that user LaunchAgents not be world-
 //     readable).
-//  5. Calls [serviceStart] to bootstrap immediately.
 //
 // Returns the first error from any step.
-func serviceInstall() error {
+func writeLaunchAgentPlist() error {
 	path := plistPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
@@ -146,10 +157,7 @@ func serviceInstall() error {
 	}
 	home, _ := os.UserHomeDir()
 	body := plistBody(binary, filepath.Join(home, "Library", "Logs", "macontrol"))
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		return err
-	}
-	return serviceStart()
+	return os.WriteFile(path, []byte(body), 0o600)
 }
 
 // serviceUninstall reverses [serviceInstall]: best-effort
@@ -182,7 +190,10 @@ func serviceUninstall() error {
 //   - Returns the launchctl exit error verbatim. Common
 //     failure: "Bootstrap failed: 5: Input/output error" when
 //     the plist is malformed or already loaded.
-func serviceStart() error {
+//
+// A variable rather than a func so tests can count bootstraps
+// without touching launchd.
+var serviceStart = func() error {
 	uid := strconv.Itoa(os.Getuid())
 	cmd := exec.Command("launchctl", "bootstrap", "gui/"+uid, plistPath())
 	cmd.Stdout = os.Stdout

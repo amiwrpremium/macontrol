@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/amiwrpremium/macontrol/internal/config"
 	"github.com/amiwrpremium/macontrol/internal/version"
@@ -64,13 +65,23 @@ func main() {
 		return
 	}
 	// Unknown subcommand — fall through to daemon if it looks like a flag.
-	if os.Args[1][0] == '-' {
+	if looksLikeFlag(os.Args[1]) {
 		dispatchRun(os.Args[1:])
 		return
 	}
 	fmt.Fprintf(os.Stderr, "unknown subcommand %q\n\n", os.Args[1])
 	printHelp()
 	os.Exit(2)
+}
+
+// looksLikeFlag reports whether an unrecognised first argument
+// should be handed to [dispatchRun] as daemon flags, so
+// `macontrol --log-level=debug` works without the explicit "run"
+// subcommand. An empty argument (`macontrol ""`) is not a flag; it
+// falls through to the unknown-subcommand error instead of
+// panicking on an out-of-range index.
+func looksLikeFlag(arg string) bool {
+	return strings.HasPrefix(arg, "-")
 }
 
 // printVersion writes the version / commit / date banner.

@@ -1,6 +1,6 @@
 # /etc/sudoers.d/macontrol — sample
 #
-# Narrow passwordless-sudo entry for macontrol. Installs only the five
+# Narrow passwordless-sudo entry for macontrol. Installs only the six
 # binaries the bot actually needs — never ALL. Replace REPLACE_ME below
 # with the user the daemon runs as (the person who runs `macontrol setup`).
 #
@@ -19,3 +19,4 @@ REPLACE_ME  ALL=(root) NOPASSWD: /usr/sbin/shutdown
 REPLACE_ME  ALL=(root) NOPASSWD: /usr/bin/wdutil info
 REPLACE_ME  ALL=(root) NOPASSWD: /usr/bin/powermetrics
 REPLACE_ME  ALL=(root) NOPASSWD: /usr/sbin/systemsetup
+REPLACE_ME  ALL=(root) NOPASSWD: /usr/bin/sntp -sS time.apple.com

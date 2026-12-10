@@ -7,7 +7,7 @@ import "fmt"
 // sudoers.d/macontrol.sample template at the repo root.
 //
 // The file grants passwordless `sudo -n` access to exactly
-// five binaries — no blanket `ALL=(root) NOPASSWD: ALL`. Each
+// six binaries — no blanket `ALL=(root) NOPASSWD: ALL`. Each
 // binary corresponds to one feature category that the daemon
 // needs:
 //
@@ -17,6 +17,10 @@ import "fmt"
 //   - /usr/bin/wdutil info → Wi-Fi → SSID + diagnostics dump.
 //   - /usr/bin/powermetrics → System → thermal-pressure sample.
 //   - /usr/sbin/systemsetup → Tools → timezone read/list/set.
+//   - /usr/bin/sntp -sS time.apple.com → Tools → Sync time.
+//     Pinned to the exact arguments `tools.Service.TimeSync`
+//     passes, so the entry can't be used to step the clock
+//     from an arbitrary server.
 //
 // Returns the rendered file contents. Used by
 // [installSudoersFile] in setup.go (which writes the result
@@ -28,14 +32,15 @@ import "fmt"
 func sudoersBody() string {
 	return fmt.Sprintf(`# /etc/sudoers.d/macontrol
 # Narrow passwordless-sudo entry for the macontrol daemon.
-# Only the five binaries the bot actually needs; no blanket ALL.
+# Only the six binaries the bot actually needs; no blanket ALL.
 
-%s  ALL=(root) NOPASSWD: /usr/bin/pmset
-%s  ALL=(root) NOPASSWD: /usr/sbin/shutdown
-%s  ALL=(root) NOPASSWD: /usr/bin/wdutil info
-%s  ALL=(root) NOPASSWD: /usr/bin/powermetrics
-%s  ALL=(root) NOPASSWD: /usr/sbin/systemsetup
-`, currentUser(), currentUser(), currentUser(), currentUser(), currentUser())
+%[1]s  ALL=(root) NOPASSWD: /usr/bin/pmset
+%[1]s  ALL=(root) NOPASSWD: /usr/sbin/shutdown
+%[1]s  ALL=(root) NOPASSWD: /usr/bin/wdutil info
+%[1]s  ALL=(root) NOPASSWD: /usr/bin/powermetrics
+%[1]s  ALL=(root) NOPASSWD: /usr/sbin/systemsetup
+%[1]s  ALL=(root) NOPASSWD: /usr/bin/sntp -sS time.apple.com
+`, currentUser())
 }
 
 // plistBody renders a LaunchAgent plist that runs
