@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.3](https://github.com/amiwrpremium/macontrol/compare/v1.0.2...v1.0.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **bot:** remove data races and nil-message panics in the telegram layer ([#16](https://github.com/amiwrpremium/macontrol/issues/16)) ([d851591](https://github.com/amiwrpremium/macontrol/commit/d851591c96de3e876b9308b052c4a708d9321851))
+* **deps:** build with Go 1.27.5 and unblock CI ([#14](https://github.com/amiwrpremium/macontrol/issues/14)) ([1787a11](https://github.com/amiwrpremium/macontrol/commit/1787a11d460ef159cf8e298e752d721c03b92e2a))
+* **deps:** update go modules (non-major) to v0.44.0 ([#13](https://github.com/amiwrpremium/macontrol/issues/13)) ([2eb9ca5](https://github.com/amiwrpremium/macontrol/commit/2eb9ca54e19ff09d7dea286888ca1f22329e2d1f))
+* **setup:** fix install.sh checksums, sntp sudoers, empty-arg panic and double start ([#15](https://github.com/amiwrpremium/macontrol/issues/15)) ([90aa7ed](https://github.com/amiwrpremium/macontrol/commit/90aa7ed98cc44067acd2214db5dbbf1ad2d0f312))
+* **setup:** restart the running daemon on setup --reconfigure ([#19](https://github.com/amiwrpremium/macontrol/issues/19)) ([f8a1c77](https://github.com/amiwrpremium/macontrol/commit/f8a1c7787b7b99c07c20dda63aa07d1a9e79242b))
+
 ## [1.0.2](https://github.com/amiwrpremium/macontrol/compare/v1.0.1...v1.0.2) (2026-05-22)
 
 
