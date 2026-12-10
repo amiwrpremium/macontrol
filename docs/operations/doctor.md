@@ -25,6 +25,7 @@ macOS:            15.3
 networkQuality:   true
 shortcuts CLI:    true
 wdutil info:      true
+nowplaying-cli:   true
 
 brew deps (auto-installed when macontrol is installed via Homebrew):
   ✓ brightness         💡 brightness control
@@ -37,6 +38,8 @@ brew deps (auto-installed when macontrol is installed via Homebrew):
      └ brew install smctemp
   ✓ imagesnap          📸 webcam photos
      └ brew install imagesnap
+  ✓ nowplaying-cli     🎵 Music dashboard (player metadata + control)
+     └ brew install nowplaying-cli
 
 sudoers (pmset):
   ✓ `sudo -n pmset -g` works
@@ -56,6 +59,7 @@ macOS:            15.3
 networkQuality:   true
 shortcuts CLI:    true
 wdutil info:      true
+nowplaying-cli:   false
 
 brew deps (auto-installed when macontrol is installed via Homebrew):
   ✗ brightness         💡 brightness control
@@ -68,6 +72,8 @@ brew deps (auto-installed when macontrol is installed via Homebrew):
      └ brew install smctemp
   ✗ imagesnap          📸 webcam photos
      └ brew install imagesnap
+  ✗ nowplaying-cli     🎵 Music dashboard (player metadata + control)
+     └ brew install nowplaying-cli
 
 sudoers (pmset):
   ✗ `sudo -n pmset -g` failed — install sudoers entry via `macontrol setup`
@@ -100,6 +106,7 @@ macOS:            15.3
 networkQuality:   true
 shortcuts CLI:    true
 wdutil info:      true
+nowplaying-cli:   true
 ```
 
 - **macOS** version detected via `sw_vers -productVersion`.
@@ -109,6 +116,9 @@ wdutil info:      true
   🛠 Tools → Run Shortcut… flow.
 - **wdutil info**: `true` for all supported macOS (≥ 11.0). Required
   for 📶 Wi-Fi → Info.
+- **nowplaying-cli**: `true` if the `nowplaying-cli` binary is on
+  `$PATH`. Required for the 🎵 Music dashboard. The daemon runs this
+  check only when it starts, so restart it after installing the formula.
 
 If macOS detection fails (rare — would mean `sw_vers` is missing or
 broken):

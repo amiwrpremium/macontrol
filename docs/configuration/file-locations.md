@@ -171,7 +171,7 @@ security delete-generic-password -s com.amiwrpremium.macontrol.whitelist -a $USE
 sudo rm /etc/sudoers.d/macontrol
 
 # Optional brew deps you may want to keep
-brew uninstall brightness blueutil terminal-notifier smctemp imagesnap
+brew uninstall brightness blueutil terminal-notifier smctemp imagesnap nowplaying-cli
 ```
 
 After this, `find ~ /etc -name '*macontrol*' 2>/dev/null` should show

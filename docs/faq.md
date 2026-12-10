@@ -75,12 +75,17 @@ Some features require them; the core works without any:
   missing).
 - `smctemp` — for °C in 🖥 System → Temperature.
 - `imagesnap` — for 📸 Webcam photo.
+- `nowplaying-cli` — for the 🎵 Music dashboard.
 
-Install all five at once:
+Install all six at once:
 
 ```bash
-brew install brightness blueutil terminal-notifier smctemp imagesnap
+brew install brightness blueutil terminal-notifier smctemp imagesnap nowplaying-cli
 ```
+
+The daemon checks for `nowplaying-cli` only when it starts, so restart
+it after installing that one (`macontrol service stop && macontrol
+service start`, or `brew services restart macontrol`).
 
 `macontrol doctor` reports which are missing.
 

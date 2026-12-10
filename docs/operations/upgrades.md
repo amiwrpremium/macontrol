@@ -210,10 +210,11 @@ You'll get an email each time a new release is tagged.
 ## Upgrading brew dependencies
 
 The optional brew formulae (`brightness`, `blueutil`, `terminal-notifier`,
-`smctemp`, `imagesnap`) get their own updates via `brew upgrade`:
+`smctemp`, `imagesnap`, `nowplaying-cli`) get their own updates via
+`brew upgrade`:
 
 ```bash
-brew upgrade brightness blueutil terminal-notifier smctemp imagesnap
+brew upgrade brightness blueutil terminal-notifier smctemp imagesnap nowplaying-cli
 ```
 
 These don't require a macontrol restart — the daemon shells out fresh
