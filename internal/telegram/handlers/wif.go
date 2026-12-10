@@ -156,11 +156,12 @@ func handleWiFiSpeedtest(ctx context.Context, d *bot.Deps, q *models.CallbackQue
 
 func handleWiFiJoin(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, _ callbacks.Data) error {
 	r := Reply{Deps: d}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewJoinWifi(d.Services.WiFi)
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewJoinWifi(d.Services.WiFi))
 }
 
 // truncate cuts s at n bytes and appends a "(truncated)" marker

@@ -71,9 +71,13 @@ benefit:
 
 A single Go process. No goroutine pool, no worker model:
 
-- Long-poll loop runs in `bot.Start`'s goroutine.
+- `bot.New` builds the client and sets `deps.Bot` once, before
+  anything else can read it; the long-poll loop then runs in
+  `bot.Run`'s goroutine.
 - Every Telegram update is dispatched in a fresh goroutine (the
-  go-telegram/bot library spawns one per update by default).
+  go-telegram/bot library spawns one per update by default), so two
+  updates for one chat can run at once. `flows.Registry` serialises
+  calls into each active flow; nothing else per chat is ordered.
 - Each dispatch either calls a router synchronously, or installs a
   flow and returns immediately.
 - Janitor goroutines run in the background:

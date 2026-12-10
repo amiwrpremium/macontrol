@@ -18,7 +18,8 @@ import (
 // Lifecycle:
 //   - Constructed once at daemon startup via [NewRegistry] with a
 //     per-chat inactivity TTL.
-//   - [Registry.Install] wires a flow into a chat slot when the
+//   - [Registry.Begin] (or [Registry.Install], which skips the
+//     opening prompt) wires a flow into a chat slot when the
 //     handler that opens the flow runs.
 //   - [Registry.Active] is called on every plain-text message;
 //     touch refreshes the entry's deadline.
@@ -27,9 +28,15 @@ import (
 //     evict flows the user abandoned without sending /cancel.
 //
 // Concurrency:
-//   - All access is serialised through mu. Safe for concurrent
-//     calls from multiple goroutines (the dispatcher, command
-//     handlers, the janitor).
+//   - All access to live is serialised through mu. Safe for
+//     concurrent calls from multiple goroutines (the dispatcher,
+//     command handlers, the janitor).
+//   - The upstream bot library runs every update in its own
+//     goroutine, so two messages for one chat can reach the same
+//     flow at once. The registry therefore stores each flow
+//     behind a [guardedFlow] that serialises Start and Handle and
+//     drops input once the flow has reported Done; flows can keep
+//     plain, unsynchronised state.
 //
 // Field roles:
 //   - ttl is the per-flow inactivity budget; an entry whose
@@ -59,8 +66,9 @@ type Registry struct {
 // only ever interact with the [Flow] itself; the lastTouch is a
 // registry-private bookkeeping field.
 type entry struct {
-	// flow is the in-progress [Flow] for the chat.
-	flow Flow
+	// flow is the in-progress [Flow] for the chat, wrapped so
+	// calls into it are serialised.
+	flow *guardedFlow
 
 	// lastTouch is when the entry was created or last accessed
 	// via [Registry.Active]. Compared against now-ttl to detect
@@ -91,19 +99,45 @@ func NewRegistry(ttl time.Duration) *Registry {
 	}
 }
 
-// Install registers f as the active flow for chatID. Replaces any
-// in-progress flow without notifying it (no Cancel hook on the
-// old flow; see the smells list).
+// Install registers f as the active flow for chatID without
+// running its Start step. Replaces any in-progress flow without
+// notifying it (no Cancel hook on the old flow; see the smells
+// list).
 //
 // Behavior:
+//   - Wraps f in a [guardedFlow]; [Registry.Active] hands out the
+//     wrapper.
 //   - Stamps the entry with the current now() so the deadline is
 //     ttl-from-now.
 //   - Last-write-wins: if two handlers race to install for the
 //     same chat, the second silently wins.
 func (r *Registry) Install(chatID int64, f Flow) {
+	r.store(chatID, guard(f))
+}
+
+// Begin installs f as the active flow for chatID and returns its
+// opening prompt from [Flow.Start]. Handlers that open a flow use
+// this instead of Install followed by f.Start.
+//
+// Behavior:
+//   - Same replacement semantics as [Registry.Install].
+//   - Start runs under the flow's lock, taken before the flow
+//     becomes visible to [Registry.Active], so a message that
+//     arrives while Start is still running waits for it instead
+//     of reaching Handle first.
+func (r *Registry) Begin(ctx context.Context, chatID int64, f Flow) Response {
+	g := guard(f)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r.store(chatID, g)
+	return g.inner.Start(ctx)
+}
+
+// store puts g in chatID's slot with a fresh lastTouch.
+func (r *Registry) store(chatID int64, g *guardedFlow) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.live[chatID] = &entry{flow: f, lastTouch: r.now()}
+	r.live[chatID] = &entry{flow: g, lastTouch: r.now()}
 }
 
 // Active looks up the in-progress flow for chatID, refreshing the
@@ -146,12 +180,22 @@ func (r *Registry) Cancel(chatID int64) bool {
 	return ok
 }
 
-// Finish removes the active flow for chatID. Called by the
-// dispatcher after a [Flow.Handle] returns Response{Done: true}.
-// Distinct from [Registry.Cancel] only in name and intent —
-// implementation is identical (delegated to Cancel) — see the
-// smells list on bot.go for the redundant API surface.
-func (r *Registry) Finish(chatID int64) { r.Cancel(chatID) }
+// Finish removes f from chatID's slot, if f is still the flow
+// installed there. Called by the dispatcher after f's
+// [Flow.Handle] returns Response{Done: true}; f is the value
+// [Registry.Active] returned.
+//
+// Unlike [Registry.Cancel] it leaves the slot alone when another
+// flow has replaced f in the meantime (the user opened a new flow
+// while f was still handling its last message), so finishing the
+// old flow never unwires the new one.
+func (r *Registry) Finish(chatID int64, f Flow) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.live[chatID]; ok && Flow(e.flow) == f {
+		delete(r.live, chatID)
+	}
+}
 
 // Sweep evicts every chat whose flow has been idle longer than
 // ttl. Safe to call periodically (the [Registry.StartJanitor]
@@ -213,4 +257,57 @@ func (r *Registry) Size() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.live)
+}
+
+// guardedFlow is the wrapper the [Registry] stores for every
+// installed [Flow]. It serialises Start and Handle with mu, so a
+// flow's own fields never see concurrent access even though the
+// bot library dispatches each update on its own goroutine, and it
+// remembers when the flow has finished.
+//
+// Field roles:
+//   - mu serialises every call into inner and guards done.
+//   - inner is the wrapped flow.
+//   - done is set once inner.Handle returns Done; later Handle
+//     calls (messages that were already in flight when the flow
+//     finished) return an empty Response without reaching inner,
+//     so a finished flow never acts twice.
+type guardedFlow struct {
+	mu    sync.Mutex
+	inner Flow
+	done  bool
+}
+
+// guard wraps f, reusing f when it is already wrapped.
+func guard(f Flow) *guardedFlow {
+	if g, ok := f.(*guardedFlow); ok {
+		return g
+	}
+	return &guardedFlow{inner: f}
+}
+
+// Name returns the wrapped flow's name.
+func (g *guardedFlow) Name() string { return g.inner.Name() }
+
+// Start runs the wrapped flow's Start under the lock.
+func (g *guardedFlow) Start(ctx context.Context) Response {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.inner.Start(ctx)
+}
+
+// Handle runs the wrapped flow's Handle under the lock. Returns an
+// empty, not-Done Response without calling the flow once it has
+// already finished; the dispatcher sends nothing for that.
+func (g *guardedFlow) Handle(ctx context.Context, text string) Response {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.done {
+		return Response{}
+	}
+	resp := g.inner.Handle(ctx, text)
+	if resp.Done {
+		g.done = true
+	}
+	return resp
 }

@@ -25,7 +25,7 @@ import (
 //     muted: true after a value-set is unusual but possible
 //     (set to 0 may also flip muted on some macOS versions).
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleSound] when the user taps "Set exact
 // value…".
 func NewSetVolume(svc *sound.Service) Flow {

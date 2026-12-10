@@ -62,11 +62,11 @@ import (
 //     for active multi-step flows and start its janitor.
 //  8. Wire all of the above + the [handlers] routers + the
 //     [bot.NewWhitelist] into [bot.Deps].
-//  9. Spawn [pingOnBoot] in a goroutine to send the boot
-//     "I'm up" message to every whitelisted user once the
-//     bot client is connected.
-//  10. Call [bot.Start] which long-polls until ctx is
-//     cancelled. Failure exits 1.
+//  9. Build the client with [bot.New], which sets deps.Bot and
+//     hands it to the music refresher. Failure exits 1.
+//  10. Spawn [pingOnBoot] in a goroutine to send the boot
+//     "I'm up" message to every whitelisted user.
+//  11. Call [bot.Run] which long-polls until ctx is cancelled.
 //
 // Never returns under normal operation — Start blocks for the
 // process lifetime.
@@ -94,19 +94,23 @@ func runDaemon(logLevel, logFile string) {
 	logger.Info("capabilities", "summary", rep.Summary())
 
 	deps := buildDaemonDeps(ctx, logger, cfg, r, rep)
-	go pingOnBoot(ctx, deps)
-
-	if err := bot.Start(ctx, cfg.TelegramBotToken, deps); err != nil {
+	b, err := bot.New(cfg.TelegramBotToken, deps)
+	if err != nil {
 		logger.Error("bot exited", "err", err)
 		cancel()
 		//nolint:gocritic // explicit cancel() above flushes the context before exit
 		os.Exit(1)
 	}
+	// deps.Bot is set by now and never written again, so this
+	// goroutine can read it without synchronisation.
+	go pingOnBoot(ctx, deps)
+
+	bot.Run(ctx, deps, b)
 }
 
 // buildDaemonDeps wires the service bundle, short-map, flow
 // registry, and whitelist into a [bot.Deps] ready for
-// [bot.Start]. Factored out of [runDaemon] so the big boilerplate
+// [bot.New]. Factored out of [runDaemon] so the big boilerplate
 // construction doesn't inflate the entrypoint.
 func buildDaemonDeps(ctx context.Context, logger *slog.Logger, cfg config.Config, r runner.Runner, rep capability.Report) *bot.Deps {
 	musicSvc := music.New(r)
@@ -146,19 +150,16 @@ func buildDaemonDeps(ctx context.Context, logger *slog.Logger, cfg config.Config
 }
 
 // pingOnBoot sends the "macontrol is up" message ([handlers.BootPing])
-// to every whitelisted Telegram user once the bot client has
-// connected.
+// to every whitelisted Telegram user.
 //
 // Behavior:
-//  1. Polls d.Bot up to 50 × 100ms (5 seconds total) waiting
-//     for [bot.Start] to set the field. Returns silently on
-//     timeout — the daemon will still work for incoming
-//     updates, just no boot ping.
-//  2. Honours ctx.Done during the wait; returns immediately if
-//     the daemon is shutting down before connect.
-//  3. Composes the boot message via [handlers.BootPing] and
+//  1. Must be started after [bot.New] has returned: it reads
+//     d.Bot without synchronisation and relies on that single
+//     write happening before the goroutine starts. Returns
+//     silently if d.Bot is nil.
+//  2. Composes the boot message via [handlers.BootPing] and
 //     pipes through [bot.MDToHTML] for HTML parse mode.
-//  4. For every whitelisted user ID, first calls
+//  3. For every whitelisted user ID, first calls
 //     [handlers.ClearLegacyReplyKB] to evict any stale
 //     ReplyKeyboard from pre-v0.1.4 clients, then sends the
 //     boot ping. Failures are logged at WARN per user; one
@@ -166,21 +167,8 @@ func buildDaemonDeps(ctx context.Context, logger *slog.Logger, cfg config.Config
 //
 // Runs as a goroutine spawned by [runDaemon]; not user-facing.
 func pingOnBoot(ctx context.Context, d *bot.Deps) {
-	// Wait a moment for bot.Start to set d.Bot.
-	for i := 0; i < 50 && d.Bot == nil; i++ {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
 	if d.Bot == nil {
 		return
-	}
-	// Now that bot.Start has populated d.Bot, hand the pointer to
-	// the music refresher so its per-tick edits can fire.
-	if d.MusicRefresh != nil {
-		d.MusicRefresh.SetBot(d.Bot)
 	}
 	text := bot.MDToHTML(handlers.BootPing(ctx, d))
 	for _, uid := range d.Whitelist.Members() {

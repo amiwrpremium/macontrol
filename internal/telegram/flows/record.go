@@ -37,7 +37,7 @@ import (
 //     send callback returns (Done=true on success and on
 //     either failure path).
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleMedia] when the user taps "Record…".
 func NewRecord(svc *media.Service, chatID int64, sendVideo func(ctx context.Context, path string) error) Flow {
 	return &recordFlow{svc: svc, chatID: chatID, send: sendVideo}

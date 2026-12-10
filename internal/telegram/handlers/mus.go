@@ -92,9 +92,12 @@ func handleMusicOpen(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, 
 		kb := keyboards.MusicKeyboard(false, false, false)
 		return r.Edit(ctx, q, text, kb)
 	}
+	chatID, priorMsgID, ok := callbackMessage(q)
+	if !ok {
+		r.Toast(ctx, q, noChatToast)
+		return errNoCallbackChat
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	priorMsgID := q.Message.Message.ID
 
 	np, err := d.Services.Music.GetWithArtwork(ctx)
 	if err != nil {
@@ -146,7 +149,10 @@ func handleMusicRefresh(ctx context.Context, d *bot.Deps, q *models.CallbackQuer
 	if !d.Capability.Features.NowPlaying {
 		return handleMusicOpen(ctx, d, q, data)
 	}
-	chatID := q.Message.Message.Chat.ID
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	if !d.MusicRefresh.IsActive(chatID) {
 		return handleMusicOpen(ctx, d, q, data)
 	}
@@ -194,12 +200,16 @@ func musicVerb(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, errLab
 		r.Toast(ctx, q, "Install nowplaying-cli first.")
 		return nil
 	}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
 	if err := verb(ctx); err != nil {
 		r.Toast(ctx, q, errLabel)
 		return err
 	}
-	d.MusicRefresh.Refresh(ctx, q.Message.Message.Chat.ID)
+	d.MusicRefresh.Refresh(ctx, chatID)
 	return nil
 }
 
@@ -210,11 +220,12 @@ func handleMusicSeek(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, 
 		r.Toast(ctx, q, "Install nowplaying-cli first.")
 		return nil
 	}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewSeek(d.Services.Music)
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewSeek(d.Services.Music))
 }
 
 // handleMusicVolNudge wraps sound.Service.Adjust for the
@@ -231,12 +242,16 @@ func handleMusicVolNudge(ctx context.Context, d *bot.Deps, q *models.CallbackQue
 	if data.Action == "vol-down" {
 		delta = -delta
 	}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
 	if _, err := d.Services.Sound.Adjust(ctx, delta); err != nil {
 		r.Toast(ctx, q, "🔊 adjust failed")
 		return err
 	}
-	d.MusicRefresh.Refresh(ctx, q.Message.Message.Chat.ID)
+	d.MusicRefresh.Refresh(ctx, chatID)
 	return nil
 }
 
@@ -256,8 +271,11 @@ func handleMusicVolUnmute(ctx context.Context, d *bot.Deps, q *models.CallbackQu
 // forces an immediate refresher tick.
 func musicMuteToggle(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, mute bool) error {
 	r := Reply{Deps: d}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	var err error
 	if mute {
 		_, err = d.Services.Sound.Mute(ctx)
 	} else {
@@ -267,7 +285,7 @@ func musicMuteToggle(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, 
 		r.Toast(ctx, q, "🔊 mute toggle failed")
 		return err
 	}
-	d.MusicRefresh.Refresh(ctx, q.Message.Message.Chat.ID)
+	d.MusicRefresh.Refresh(ctx, chatID)
 	return nil
 }
 
