@@ -23,7 +23,7 @@ import (
 //   - One-shot once a valid value is supplied: terminates after
 //     the Seek call (Done=true on both success and failure).
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleMusic] when the user taps "⏩ Seek…" on the
 // 🎵 Music dashboard.
 func NewSeek(svc *music.Service) Flow {

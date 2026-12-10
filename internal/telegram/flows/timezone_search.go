@@ -27,7 +27,7 @@ import (
 //     filtered results — Prev/Next from there go through the
 //     handler's tz-page case, not back through this flow.
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleTools] when the user taps "🔍 Search" on
 // [keyboards.ToolsTimezoneCities].
 func NewTimezoneSearch(svc *tools.Service, sm *callbacks.ShortMap, region string) Flow {

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	tgbot "github.com/go-telegram/bot"
@@ -10,6 +11,50 @@ import (
 	"github.com/amiwrpremium/macontrol/internal/telegram/bot"
 	"github.com/amiwrpremium/macontrol/internal/telegram/flows"
 )
+
+// errNoCallbackChat is returned by a handler that needs the chat
+// a callback came from when the query carries none. The query has
+// already been answered with an explanatory toast by then.
+var errNoCallbackChat = errors.New("callback query has no chat")
+
+// noChatToast is the toast shown when a tapped button has no chat
+// to act on.
+const noChatToast = "⚠ This button can't be used here — send /menu for a fresh dashboard."
+
+// callbackMessage reports the chat and message IDs of the message
+// whose inline keyboard produced q.
+//
+// Behavior:
+//   - Accessible message → its chat and message IDs.
+//   - Inaccessible message (deleted, or otherwise no longer
+//     available to the bot) → the chat and message IDs Telegram
+//     still reports for it. The message can't be edited, but the
+//     chat is valid for sending.
+//   - No message at all (a keyboard on an inline-mode message,
+//     identified only by q.InlineMessageID) → ok=false.
+func callbackMessage(q *models.CallbackQuery) (chatID int64, msgID int, ok bool) {
+	if m := q.Message.Message; m != nil {
+		return m.Chat.ID, m.ID, true
+	}
+	if m := q.Message.InaccessibleMessage; m != nil {
+		return m.Chat.ID, m.MessageID, true
+	}
+	return 0, 0, false
+}
+
+// callbackChat returns the chat callback q came from, via
+// [callbackMessage]. When q has no chat it answers q with
+// [noChatToast] and returns [errNoCallbackChat]; the caller must
+// return that error without answering q again (Telegram accepts
+// one answer per query), so call this before Ack or Toast.
+func (r Reply) callbackChat(ctx context.Context, q *models.CallbackQuery) (int64, error) {
+	chatID, _, ok := callbackMessage(q)
+	if !ok {
+		r.Toast(ctx, q, noChatToast)
+		return 0, errNoCallbackChat
+	}
+	return chatID, nil
+}
 
 // errEdit replaces the callback's source message with a
 // header + error line, using the standard "⚠ `<err>`" format.
@@ -80,6 +125,14 @@ func ClearLegacyReplyKB(ctx context.Context, d *bot.Deps, chatID int64) {
 		ChatID:    chatID,
 		MessageID: msg.ID,
 	})
+}
+
+// startFlow installs f as chatID's active flow via
+// [flows.Registry.Begin] and sends the opening prompt it returns.
+// Going through Begin runs f.Start under the registry's per-flow
+// lock, so a message that reaches the flow early waits for Start.
+func startFlow(ctx context.Context, r Reply, chatID int64, f flows.Flow) error {
+	return sendFlowPrompt(ctx, r, chatID, r.Deps.FlowReg.Begin(ctx, chatID, f))
 }
 
 // sendFlowPrompt sends the opening message of a newly-installed

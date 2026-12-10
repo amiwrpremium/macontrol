@@ -23,7 +23,7 @@ import (
 //     sees a "✅ Timezone set" line even if the read fails
 //     (cur is empty in that case).
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleTools] when the user taps the typed-input
 // "set timezone…" entry. The button-driven region/city picker
 // uses a different code path entirely — see PR #57 for the

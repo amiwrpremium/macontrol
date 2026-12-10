@@ -21,7 +21,7 @@ import (
 //   - Terminates after a successful KeepAwake call OR a
 //     failure from the service (Done=true on both).
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handlePower] when the user taps "Keep awake…".
 func NewKeepAwake(svc *power.Service) Flow {
 	return &keepAwakeFlow{svc: svc}

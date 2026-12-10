@@ -206,11 +206,12 @@ func handleSystemKill9(ctx context.Context, d *bot.Deps, q *models.CallbackQuery
 
 func handleSystemKill(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, _ callbacks.Data) error {
 	r := Reply{Deps: d}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewKillProc(d.Services.System)
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewKillProc(d.Services.System))
 }
 
 // pidArg extracts a positive integer PID from data.Args[0].

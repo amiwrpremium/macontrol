@@ -4,9 +4,9 @@
 // The package is the composition root for the Telegram side of the
 // daemon: [Deps] holds every cross-cutting dependency a handler may
 // need (the bot client, the logger, the whitelist, the dispatchers,
-// the [Services] bundle, the boot-time capability report), and
-// [Start] connects, registers a single root handler, and blocks
-// until ctx is cancelled.
+// the [Services] bundle, the boot-time capability report). [New]
+// builds the client and registers a single root handler; [Run]
+// long-polls until ctx is cancelled.
 //
 // The dispatch flow is intentionally narrow:
 //
@@ -147,25 +147,23 @@ type Services struct {
 //
 // Lifecycle:
 //   - Built field-by-field in cmd/macontrol/daemon.go before
-//     [Start] is called.
-//   - [Deps.Bot] is set by [Start] on connect (and refreshed in
-//     every dispatch as a defensive belt-and-suspenders); every
-//     other field is set at construction and never mutated.
+//     [New] is called.
+//   - [Deps.Bot] is assigned exactly once, by [New], before the
+//     client starts polling; every other field is set at
+//     construction and never mutated.
 //   - Handlers and flows treat the value as a read-only catalog.
 //
 // Concurrency:
-//   - Read access is safe from any goroutine (the underlying
-//     services and registries are themselves concurrent-safe;
-//     [Deps.Bot] is set at most twice per dispatch and the upstream
-//     library treats it as immutable per call).
-//   - The mutable-looking fields (Bot reassignment in [Deps.dispatch])
-//     are technically a data race in pathological scheduling but
-//     harmless because they always assign the same pointer the
-//     library handed back at Start; flag in the smells list.
+//   - Read access is safe from any goroutine. The underlying
+//     services and registries are themselves concurrent-safe, and
+//     no field is written after [New] returns: every goroutine
+//     that reads [Deps.Bot] (update handlers, the daemon's boot
+//     ping) is started after that single write, so the go
+//     statement orders the write before the read.
 //
 // Field roles:
 //
-//   - Bot is the upstream client. Populated by [Start]; handlers
+//   - Bot is the upstream client. Populated by [New]; handlers
 //     may assume non-nil.
 //
 //   - Logger is the structured slog handle. Never nil; panic-on-nil
@@ -190,10 +188,9 @@ type Services struct {
 //   - ShortMap holds callback-data overflow values keyed by short
 //     opaque ids.
 type Deps struct {
-	// Bot is the upstream go-telegram client. Populated by
-	// [Start] on connect and by [Deps.dispatch] as a defensive
-	// re-assignment; handlers may assume non-nil after the first
-	// dispatch.
+	// Bot is the upstream go-telegram client. Assigned once by
+	// [New] before any update is dispatched and never written
+	// again; handlers may assume non-nil.
 	Bot *tgbot.Bot
 
 	// Logger is the structured logger; never nil.
@@ -238,9 +235,9 @@ type Deps struct {
 	// MusicRefresh owns the per-chat live-refresh goroutines for
 	// the 🎵 Music dashboard. Started by the music handler when
 	// the user opens Music; stopped by the callback router when
-	// the user navigates away. Set to a zero-value *Manager when
-	// the daemon is constructed and wired with the bot pointer
-	// after [tgbot.Bot.Start] runs.
+	// the user navigates away. Constructed without a bot by the
+	// daemon; [New] hands it the client together with
+	// [Deps.Bot], before the first update is dispatched.
 	MusicRefresh *musicrefresh.Manager
 }
 
@@ -269,8 +266,14 @@ type Router interface {
 //   - One implementation per process, owned by the registry on
 //     [Deps.FlowReg].
 //   - Active is consulted on every plain-text message;
-//     Install/Cancel/Finish are called by handlers and flows
-//     themselves to manage state.
+//     Install/Cancel/Finish are called by handlers and the
+//     dispatcher to manage state.
+//
+// Concurrency:
+//   - Implementations must be safe for concurrent use, and the
+//     flows Active returns must tolerate concurrent Handle calls
+//     (*flows.Registry serialises them), because every update
+//     runs on its own goroutine.
 type FlowManager interface {
 	// Active returns the current flow for chatID, if any.
 	// (nil, false) means no flow is in progress for that chat.
@@ -284,44 +287,55 @@ type FlowManager interface {
 	// replacing any prior flow.
 	Install(chatID int64, f flows.Flow)
 
-	// Finish removes the active flow for chatID. No-op if none
-	// is registered.
-	Finish(chatID int64)
+	// Finish removes f, a flow Active returned for chatID, once
+	// it reports Done. No-op if chatID's slot is empty or now
+	// holds a different flow.
+	Finish(chatID int64, f flows.Flow)
 }
 
-// Start connects the bot to Telegram and blocks until ctx is
-// cancelled. token is the @BotFather token previously stored in
-// the macOS Keychain.
+// New constructs the upstream client for token and wires it into
+// d. It does not start polling; call [Run] for that.
 //
 // Behavior:
-//   - Constructs the upstream client with two handlers attached:
-//     the root [Deps.dispatch] for every update kind, and an
-//     errors handler that logs transport-level errors at ERROR.
-//   - Stashes the constructed client on d.Bot so handlers can
-//     reach it.
-//   - Logs "bot started" at INFO.
-//   - Calls b.Start(ctx) which long-polls until ctx is cancelled.
+//   - Registers two handlers: the root [Deps.dispatch] for every
+//     update kind, and an errors handler that logs transport-level
+//     errors at ERROR. opts are appended after them (tests use
+//     this to point the client at a fake server).
+//   - Assigns the client to d.Bot and hands it to d.MusicRefresh
+//     (when set). This is the only write to d.Bot: it happens
+//     before [Run] spawns any update goroutine and before the
+//     caller starts anything else that reads d.Bot, so readers
+//     need no lock.
 //
 // Returns the wrapped construction error if tgbot.New rejects the
-// token; never returns an error from b.Start (the upstream library
-// loops internally and reports transport errors via the
-// WithErrorsHandler hook).
-func Start(ctx context.Context, token string, d *Deps) error {
-	opts := []tgbot.Option{
+// token or its startup getMe check fails; d is left untouched in
+// that case.
+func New(token string, d *Deps, opts ...tgbot.Option) (*tgbot.Bot, error) {
+	all := append([]tgbot.Option{
 		tgbot.WithDefaultHandler(d.dispatch),
 		tgbot.WithErrorsHandler(func(err error) {
 			d.Logger.Error("telegram transport error", "err", err)
 		}),
-	}
-	b, err := tgbot.New(token, opts...)
+	}, opts...)
+	b, err := tgbot.New(token, all...)
 	if err != nil {
-		return fmt.Errorf("bot.New: %w", err)
+		return nil, fmt.Errorf("bot.New: %w", err)
 	}
 	d.Bot = b
+	if d.MusicRefresh != nil {
+		d.MusicRefresh.SetBot(b)
+	}
+	return b, nil
+}
 
+// Run long-polls Telegram with b, a client built by [New], and
+// blocks until ctx is cancelled. Logs "bot started" at INFO first.
+// The upstream library loops internally and reports transport
+// errors through the errors handler [New] installed, so Run has
+// nothing to return.
+func Run(ctx context.Context, d *Deps, b *tgbot.Bot) {
 	d.Logger.Info("bot started")
 	b.Start(ctx)
-	return nil
 }
 
 // dispatch is the root update handler registered with the upstream
@@ -330,10 +344,12 @@ func Start(ctx context.Context, token string, d *Deps) error {
 // Behavior:
 //  1. Defers a recover() that logs any panic at ERROR with the
 //     panic value attached. Never re-panics.
-//  2. Refreshes d.Bot from the per-call b argument (defensive —
-//     [Start] already set it once).
-//  3. Calls d.Whitelist.Allows; on reject, logs at WARN with the
+//  2. Calls d.Whitelist.Allows; on reject, logs at WARN with the
 //     sender id and returns silently.
+//
+// The per-call b argument is ignored: it is the same client [New]
+// stored on d.Bot, and writing it back here (as earlier versions
+// did) raced with every concurrent reader of d.Bot.
 //
 // Routing rules (first match wins):
 //  1. update.CallbackQuery non-nil → [Deps.Calls].Handle. Errors
@@ -346,13 +362,12 @@ func Start(ctx context.Context, token string, d *Deps) error {
 //  4. Anything else (edited messages, channel posts, polls, …)
 //     → silently dropped. The bot intentionally ignores update
 //     kinds it doesn't understand.
-func (d *Deps) dispatch(ctx context.Context, b *tgbot.Bot, update *models.Update) {
+func (d *Deps) dispatch(ctx context.Context, _ *tgbot.Bot, update *models.Update) {
 	defer func() {
 		if r := recover(); r != nil {
 			d.Logger.Error("panic in handler", "panic", fmt.Sprintf("%v", r))
 		}
 	}()
-	d.Bot = b
 
 	if !d.Whitelist.Allows(update) {
 		d.Logger.Warn("rejected update from non-whitelisted user",
@@ -387,7 +402,8 @@ func (d *Deps) dispatch(ctx context.Context, b *tgbot.Bot, update *models.Update
 //   - Looks up the active flow via [Deps.Flows.Active]. Missing
 //     flow → log at DEBUG and return silently.
 //   - Calls flow.Handle(ctx, text). On (resp.Done == true), unwires
-//     the flow via [FlowManager.Finish].
+//     that flow via [FlowManager.Finish] (a flow installed in the
+//     meantime stays).
 //   - On (resp.Text != ""), sends the response back to the chat.
 //     ParseMode defaults to HTML, with [MDToHTML] used to convert
 //     any Markdown-ish markup the flow emitted.
@@ -402,7 +418,7 @@ func (d *Deps) dispatchFlow(ctx context.Context, update *models.Update) {
 	}
 	resp := flow.Handle(ctx, update.Message.Text)
 	if resp.Done {
-		d.Flows.Finish(chatID)
+		d.Flows.Finish(chatID, flow)
 	}
 	if resp.Text != "" {
 		parseMode := resp.ParseMode

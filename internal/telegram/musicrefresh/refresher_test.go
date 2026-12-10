@@ -310,3 +310,91 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	}
 	t.Fatalf("condition not met within %v", timeout)
 }
+
+// TestStart_ReplacementSurvivesOldSessionExit guards the evict
+// identity check: when Start replaces a chat's session, the old
+// goroutine sees its context cancelled and evicts on the way out.
+// It must only remove its own session, not the replacement that
+// now occupies the same chat slot.
+func TestStart_ReplacementSurvivesOldSessionExit(t *testing.T) {
+	t.Parallel()
+	_, ms, ss := canned(t)
+	m := musicrefresh.NewManager(ms, ss, nil)
+	m.SetTick(1 * time.Hour)
+
+	m.Start(context.Background(), 42, 7, music.NowPlaying{TrackID: "first"})
+	m.Start(context.Background(), 42, 8, music.NowPlaying{TrackID: "second"})
+	defer m.Stop(42)
+
+	// The old goroutine exits within microseconds of being
+	// cancelled; give it ample time, checking throughout that the
+	// replacement stays registered.
+	deadline := time.Now().Add(200 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if !m.IsActive(42) {
+			t.Fatal("replacement session was evicted by the old session's goroutine")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestRefresh_ConcurrentWithTicks hammers Refresh while the
+// session goroutine ticks on a 1 ms interval and the track ID
+// changes, so both paths reach the trackID read/write in
+// tryEditMedia. Under -race this fails if the two tick paths are
+// not serialised.
+func TestRefresh_ConcurrentWithTicks(t *testing.T) {
+	t.Parallel()
+	f, ms, ss := canned(t)
+	f.On(musicGetCmd, "New Song\nA\nR\n100\n5\n1\nid-new\n", nil).
+		On(musicGetWArt, "New Song\nA\nR\n100\n5\n1\nid-new\n\n", nil).
+		On(soundGetCmd, "30,false", nil)
+
+	bot, rec := telegramtest.NewBot(t)
+	m := musicrefresh.NewManager(ms, ss, nil)
+	m.SetBot(bot)
+	m.SetTick(1 * time.Millisecond)
+	m.SetMax(time.Hour)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for i := 0; i < 20; i++ {
+		// Each Start resets trackID to id-old, so the next ticks
+		// take the track-change path again.
+		m.Start(ctx, 42, 7, music.NowPlaying{TrackID: "id-old"})
+		for j := 0; j < 5; j++ {
+			m.Refresh(ctx, 42)
+		}
+	}
+	m.Stop(42)
+
+	if len(rec.ByMethod("editMessageMedia")) == 0 {
+		t.Fatal("expected the track-change path to run at least once")
+	}
+}
+
+// TestSetMax_ConcurrentWithSessionExpiry changes the cap while
+// a session is hitting its deadline. The expiring goroutine logs
+// the cap it ran with; under -race this fails if it reads the
+// Manager's field instead of the value captured at Start.
+func TestSetMax_ConcurrentWithSessionExpiry(t *testing.T) {
+	t.Parallel()
+	f, ms, ss := canned(t)
+	f.On(musicGetCmd, "T\nA\nR\n100\n50\n1\nid\n", nil).
+		On(soundGetCmd, "60,false", nil)
+
+	bot, _ := telegramtest.NewBot(t)
+	m := musicrefresh.NewManager(ms, ss, nil)
+	m.SetBot(bot)
+	m.SetTick(1 * time.Millisecond)
+	m.SetMax(5 * time.Millisecond)
+
+	m.Start(context.Background(), 42, 7, music.NowPlaying{TrackID: "id"})
+	deadline := time.Now().Add(time.Second)
+	for m.IsActive(42) && time.Now().Before(deadline) {
+		m.SetMax(5 * time.Millisecond)
+	}
+	if m.IsActive(42) {
+		t.Fatal("expected session to self-evict after max duration")
+	}
+}
