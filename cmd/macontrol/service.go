@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // LaunchAgent identity used by every `macontrol service`
@@ -118,13 +119,19 @@ func plistPath() string {
 }
 
 // serviceInstall writes the LaunchAgent plist via
-// [writeLaunchAgentPlist] and immediately calls [serviceStart]
-// to bootstrap it. Backs `macontrol service install`.
+// [writeLaunchAgentPlist] and loads it: [serviceStart] when the
+// agent isn't loaded yet, [serviceRestart] when it is (re-running
+// install after the binary moved), so launchd rereads the
+// rewritten plist instead of failing to bootstrap a loaded agent.
+// Backs `macontrol service install`.
 //
 // Returns the first error from either step.
 func serviceInstall() error {
 	if err := writeLaunchAgentPlist(); err != nil {
 		return err
+	}
+	if serviceLoaded() {
+		return serviceRestart()
 	}
 	return serviceStart()
 }
@@ -209,14 +216,63 @@ var serviceStart = func() error {
 //   - Same `gui/<uid>` idiom as [serviceStart].
 //   - Wires stdout/stderr to the wizard's TTY.
 //   - Returns the launchctl exit error verbatim. "Boot-out
-//     failed: 5" when the agent isn't loaded — typically a
-//     no-op success from the user's POV.
-func serviceStop() error {
+//     failed: 3: No such process" when the agent isn't loaded —
+//     typically a no-op success from the user's POV.
+//   - Returns as soon as launchd has sent SIGTERM, while the
+//     daemon may still be shutting down; see [serviceRestart].
+//
+// A variable rather than a func so tests can fake launchd.
+var serviceStop = func() error {
 	uid := strconv.Itoa(os.Getuid())
 	cmd := exec.Command("launchctl", "bootout", "gui/"+uid+"/"+plistLabel)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
+}
+
+// serviceLoaded reports whether launchd has the agent loaded in
+// the current GUI session, i.e. whether `launchctl print
+// gui/<uid>/<label>` succeeds. It exits 113 once the agent is
+// gone. A variable so tests can fake launchd.
+var serviceLoaded = func() bool {
+	uid := strconv.Itoa(os.Getuid())
+	return exec.Command("launchctl", "print", "gui/"+uid+"/"+plistLabel).Run() == nil
+}
+
+// unloadTimeout caps how long [serviceRestart] waits for the
+// agent to disappear after bootout, and unloadPoll is how often
+// it checks. launchd escalates SIGTERM to SIGKILL after the job's
+// ExitTimeOut, so a hung daemon still goes away in bounded time.
+// Variables so tests can shorten them.
+var (
+	unloadTimeout = 30 * time.Second
+	unloadPoll    = 100 * time.Millisecond
+)
+
+// serviceRestart reloads a loaded agent so launchd rereads the
+// plist and the daemon rereads its Keychain settings: bootout,
+// wait for the agent to unload, bootstrap.
+//
+// The wait is required. `launchctl bootout` returns as soon as
+// launchd sends SIGTERM, and while the daemon shuts down the
+// agent still counts as loaded, so an immediate bootstrap fails
+// with "Bootstrap failed: 5: Input/output error" — the same error
+// as bootstrapping an agent that was never stopped.
+//
+// Returns the bootout error if the agent is still loaded, a
+// timeout error after [unloadTimeout], or the bootstrap error.
+func serviceRestart() error {
+	if err := serviceStop(); err != nil && serviceLoaded() {
+		return err
+	}
+	deadline := time.Now().Add(unloadTimeout)
+	for serviceLoaded() {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s still loaded %v after launchctl bootout", plistLabel, unloadTimeout)
+		}
+		time.Sleep(unloadPoll)
+	}
+	return serviceStart()
 }
 
 // serviceStatus prints the launchctl status block for the

@@ -65,7 +65,7 @@ Status values: `started` (running), `stopped` (loaded but not running),
 ## 3. `macontrol service` (manual install)
 
 ```bash
-macontrol service install      # write plist + bootstrap
+macontrol service install      # write plist + bootstrap (restarts it if loaded)
 macontrol service start        # bootstrap (if uninstall'd previously)
 macontrol service stop         # bootout
 macontrol service status       # launchctl print

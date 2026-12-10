@@ -50,7 +50,7 @@ Done. Send /start to @amiwrpremium_macontrol_bot.
 | Additional user IDs | Comma-separated extra IDs, or empty. |
 | Install LaunchAgent? | Writes `~/Library/LaunchAgents/com.amiwrpremium.macontrol.plist` so launchd starts the daemon at login and restarts it on crash. Highly recommended. |
 | Install sudoers entry? | Writes `/etc/sudoers.d/macontrol` with NOPASSWD access to only six binaries (`pmset`, `shutdown`, `wdutil info`, `powermetrics`, `systemsetup`, `sntp -sS time.apple.com`). Enables the thermal, timezone and time-sync features. Skip if you don't want `sudo` configured. |
-| Start the daemon now? | Runs `launchctl bootstrap gui/$UID ...` to start the daemon immediately, without waiting for your next login. Only asked when the LaunchAgent was installed. |
+| Start the daemon now? | Runs `launchctl bootstrap gui/$UID ...` to start the daemon immediately, without waiting for your next login. Only asked when the LaunchAgent was installed. With `macontrol setup --reconfigure` on a running install it asks to restart the daemon instead, so it loads the new token and whitelist. |
 
 ### Where things end up
 

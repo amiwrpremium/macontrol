@@ -140,7 +140,8 @@ Subcommands:
   run [--log-level] [--log-file]
                       Run the daemon (default if no subcommand is given).
   setup               Interactive first-run wizard: token, user ids, sudoers, LaunchAgent.
-  service install     Install LaunchAgent plist to ~/Library/LaunchAgents/ and bootstrap.
+  service install     Install LaunchAgent plist to ~/Library/LaunchAgents/ and bootstrap
+                      (restarts the agent if it is already loaded).
   service uninstall   Remove LaunchAgent plist.
   service start       launchctl bootstrap the service.
   service stop        launchctl bootout the service.

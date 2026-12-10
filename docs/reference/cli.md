@@ -48,7 +48,8 @@ Walks through:
 
 1. Bot token (hidden input + token-validity check via Telegram getMe).
 2. Telegram user ID(s).
-3. Optional LaunchAgent install + start.
+3. Optional LaunchAgent install + start (a restart instead, when
+   `--reconfigure` runs while the daemon is running).
 4. Optional narrow sudoers install (with `visudo -cf` validation).
 5. TCC permissions reminder.
 
@@ -75,7 +76,7 @@ macontrol service logs
 
 | Action | Effect |
 |---|---|
-| `install` | Generate plist with current binary path, write to `~/Library/LaunchAgents/`, `launchctl bootstrap`. Implies `start`. |
+| `install` | Generate plist with current binary path, write to `~/Library/LaunchAgents/`, `launchctl bootstrap`. Implies `start`. If the agent is already loaded, boots it out and bootstraps it again so launchd rereads the plist. |
 | `uninstall` | `launchctl bootout` then remove the plist. |
 | `start` | `launchctl bootstrap gui/$UID …` (no plist write). |
 | `stop` | `launchctl bootout gui/$UID/com.amiwrpremium.macontrol`. |
