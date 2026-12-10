@@ -1,6 +1,6 @@
 module github.com/amiwrpremium/macontrol
 
-go 1.25.10
+go 1.27.5
 
 require (
 	github.com/go-telegram/bot v1.21.0

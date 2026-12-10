@@ -14,12 +14,12 @@ Jobs:
 | Job | Runs on | Does |
 |---|---|---|
 | `lint` | ubuntu-latest | `golangci-lint run` (v2 binary, latest) |
-| `test` (matrix) | ubuntu-latest, macos-14 | `go test -race -coverprofile=coverage.out ./...` |
+| `test` (matrix) | ubuntu-latest, macos-latest | `go test -race -coverprofile=coverage.out ./...` |
 | `build` | ubuntu-latest | `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" ./cmd/macontrol` |
 | `vuln` | ubuntu-latest | `govulncheck ./...` |
 
 The `test` matrix runs the same suite on Linux and macOS-on-arm64.
-Linux catches the bulk of regressions cheaply; macos-14 catches
+Linux catches the bulk of regressions cheaply; macos-latest catches
 darwin-specific issues (rarely; almost everything goes through
 `runner.Fake`).
 
@@ -91,19 +91,32 @@ write on `amiwrpremium/homebrew-tap`).
 
 ## Status checks required by branch protection
 
-The `master-protection` ruleset requires these checks to pass before a
-PR can be merged:
+The `master-branch-protection` ruleset
+([`.github/rulesets/branch-master.json`](../../.github/rulesets/branch-master.json))
+requires these checks to pass before a PR can be merged:
 
 - `Lint`
 - `Test (ubuntu-latest)`
-- `Test (macos-14)`
+- `Test (macos-latest)`
 - `Build (darwin/arm64)`
 - `Vulnerability scan`
+- `Fuzz (short)`
+- `Analyze (Go)`
+- `extra-lint required`
+- `gosec security scanner`
+- `review`
+- `scan history`
+- `scan`
+- `trivy filesystem`
+- `trivy secrets`
+- `trivy config (IaC)`
+- `go-licenses`
 - `Conventional Commits`
 
-`Analyze (Go)` (CodeQL) is not required because the weekly cron run
-can leave it in a "stale" state that blocks merges. It still runs;
-it just doesn't gate.
+A required check is matched by its job name, so renaming a job (or a
+matrix value that appears in the name) needs the same change in the
+ruleset, or every PR stays blocked waiting for a check that never
+reports.
 
 ## What runs when
 
@@ -150,7 +163,7 @@ make fmt         # gofumpt formatting
 If the fix isn't auto-applicable (revive comment requirements, gocritic
 warnings about exitAfterDefer, etc.), see the linter's docs.
 
-### Test (macos-14) fails but ubuntu passes
+### Test (macos-latest) fails but ubuntu passes
 
 Some macOS-specific behavior that the test missed. Common causes:
 
@@ -165,11 +178,13 @@ Linux-specific.
 ### Build fails
 
 Usually a Go version mismatch. The CI uses `go-version-file: go.mod`,
-which reads the `go 1.25.9` directive. If you bumped go.mod to a
-version that's not yet released (e.g. `go 1.26.0` before 1.26 is
-out), CI can't fetch a matching toolchain.
+which installs exactly the version in the `go` directive (currently
+`go 1.27.5`). If you bumped go.mod to a version that's not yet
+released, CI can't fetch a matching toolchain.
 
-Fix: stay on a released version in go.mod.
+Fix: stay on a released version in go.mod. Because CI installs that
+exact patch release, bump it when a new Go patch ships stdlib security
+fixes, otherwise the vulnerability scan starts failing.
 
 ### Vulnerability scan fails
 

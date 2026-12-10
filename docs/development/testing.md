@@ -14,7 +14,7 @@ make cover         # generate coverage.html
 make cover-floor   # enforce per-package thresholds
 ```
 
-CI runs `test-race` on every push (ubuntu + macos-14 matrix).
+CI runs `test-race` on every push (ubuntu + macos-latest matrix).
 
 ## Test infrastructure
 
