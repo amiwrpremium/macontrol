@@ -47,8 +47,9 @@ import (
 //     [installSudoersFile] (N default).
 //  10. Print TCC permission reminders that the wizard CAN'T
 //     automate (Apple's privacy boundary).
-//  11. If the plist was written, optionally start the daemon
-//     via [serviceStart] (Y default).
+//  11. Optionally start the daemon via [serviceStart] if the
+//     plist was written, or restart it via [serviceRestart] if
+//     it is already running (Y default either way).
 //
 // Steps 8–11 live in [runServiceSteps].
 //
@@ -80,9 +81,13 @@ func runSetup(args []string) {
 // prompts at the end of the wizard.
 //
 // The LaunchAgent step only writes the plist; the daemon is
-// bootstrapped once, by the "Start the daemon now?" step, which
-// is offered only when the plist was written. Answering n there
-// leaves launchd to start it at the next login.
+// started once, by the final step. When the agent is already
+// loaded (`setup --reconfigure` on a running install) that step
+// offers a restart, since the running daemon read the old token
+// and whitelist at startup and bootstrapping a loaded agent
+// fails. Otherwise it offers a start, only when the plist was
+// written; answering n leaves launchd to start it at the next
+// login.
 func runServiceSteps(in *bufio.Reader) {
 	agentInstalled := promptYesNo(in, "▸ Install LaunchAgent so macontrol starts at login? [Y/n] ", true) &&
 		installLaunchAgent()
@@ -90,8 +95,15 @@ func runServiceSteps(in *bufio.Reader) {
 		installSudoersEntry()
 	}
 	printTCCReminder()
-	if agentInstalled && promptYesNo(in, "▸ Start the daemon now? [Y/n] ", true) {
-		startDaemonNow()
+	switch {
+	case serviceLoaded():
+		if promptYesNo(in, "▸ Restart the daemon now to load the new settings? [Y/n] ", true) {
+			restartDaemonNow()
+		}
+	case agentInstalled:
+		if promptYesNo(in, "▸ Start the daemon now? [Y/n] ", true) {
+			startDaemonNow()
+		}
 	}
 }
 
@@ -214,6 +226,16 @@ func startDaemonNow() {
 		return
 	}
 	fmt.Println("  daemon started.")
+}
+
+// restartDaemonNow calls [serviceRestart] with a success/warning
+// line. Non-fatal — the user can restart manually later.
+func restartDaemonNow() {
+	if err := serviceRestart(); err != nil {
+		fmt.Printf("⚠ restart failed: %v\n", err)
+		return
+	}
+	fmt.Println("  daemon restarted.")
 }
 
 // promptLine reads one line of (visible) input from the
