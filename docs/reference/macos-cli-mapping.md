@@ -202,10 +202,7 @@ The narrow `/etc/sudoers.d/macontrol` entry covers:
 - `/usr/bin/wdutil info`
 - `/usr/bin/powermetrics`
 - `/usr/sbin/systemsetup`
-
-Plus `sntp` is invoked via `sudo` but doesn't appear in the entry —
-it works only if the user already has a more-permissive sudoers
-entry. **TODO**: add `sntp` to the entry.
+- `/usr/bin/sntp -sS time.apple.com`
 
 See [Permissions → Sudoers](../permissions/sudoers.md).
 

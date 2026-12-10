@@ -101,8 +101,9 @@ Currently empty in normal use. Reserved for future on-disk caches.
 
 Permissions: `0440`, owned by `root:wheel`.
 
-Contents: narrow `NOPASSWD` entries for five binaries — `pmset`,
-`shutdown`, `wdutil info`, `powermetrics`, `systemsetup`.
+Contents: narrow `NOPASSWD` entries for six binaries — `pmset`,
+`shutdown`, `wdutil info`, `powermetrics`, `systemsetup`,
+`sntp -sS time.apple.com`.
 
 Why here: `/etc/sudoers.d/` is the canonical location for additive
 sudoers fragments. They're read in addition to `/etc/sudoers`. macontrol

@@ -41,13 +41,16 @@ import (
 //  7. Store both secrets in the macOS Keychain via
 //     [keychain.Client.Set], trusting the macontrol binary
 //     so the daemon can read silently after the first prompt.
-//  8. Optionally install the LaunchAgent via
-//     [serviceInstall] (Y default).
+//  8. Optionally write the LaunchAgent plist via
+//     [writeLaunchAgentPlist] (Y default).
 //  9. Optionally install the narrow sudoers entry via
 //     [installSudoersFile] (N default).
 //  10. Print TCC permission reminders that the wizard CAN'T
 //     automate (Apple's privacy boundary).
-//  11. Optionally start the daemon via [serviceStart].
+//  11. If the plist was written, optionally start the daemon
+//     via [serviceStart] (Y default).
+//
+// Steps 8–11 live in [runServiceSteps].
 //
 // Exits non-zero via [fatalf] on any unrecoverable error;
 // does not return cleanly under normal operation.
@@ -69,19 +72,27 @@ func runSetup(args []string) {
 	ids := promptWhitelistOrExit(in)
 	botUser := verifyTokenOrExit(token)
 	storeSecretsOrExit(kc, account, exe, token, ids)
+	runServiceSteps(in)
+	fmt.Printf("\nDone. Send /start to @%s.\n", botUser)
+}
 
-	installAgent := promptYesNo(in, "▸ Install LaunchAgent so macontrol starts at login? [Y/n] ", true)
-	if installAgent {
+// runServiceSteps runs the LaunchAgent / sudoers / TCC / start
+// prompts at the end of the wizard.
+//
+// The LaunchAgent step only writes the plist; the daemon is
+// bootstrapped once, by the "Start the daemon now?" step, which
+// is offered only when the plist was written. Answering n there
+// leaves launchd to start it at the next login.
+func runServiceSteps(in *bufio.Reader) {
+	agentInstalled := promptYesNo(in, "▸ Install LaunchAgent so macontrol starts at login? [Y/n] ", true) &&
 		installLaunchAgent()
-	}
-	if promptYesNo(in, "▸ Install narrow sudoers entry (shutdown/pmset/wdutil/powermetrics/systemsetup)? [y/N] ", false) {
+	if promptYesNo(in, "▸ Install narrow sudoers entry (shutdown/pmset/wdutil/powermetrics/systemsetup/sntp)? [y/N] ", false) {
 		installSudoersEntry()
 	}
 	printTCCReminder()
-	if installAgent && promptYesNo(in, "▸ Start the daemon now? [Y/n] ", true) {
+	if agentInstalled && promptYesNo(in, "▸ Start the daemon now? [Y/n] ", true) {
 		startDaemonNow()
 	}
-	fmt.Printf("\nDone. Send /start to @%s.\n", botUser)
 }
 
 // existingTokenRefusesOverwrite returns true when a token is
@@ -157,15 +168,20 @@ func storeSecretsOrExit(kc *keychain.Client, account, exe, token, ids string) {
 	fmt.Println("▸ Stored token + whitelist in Keychain  ✓")
 }
 
-// installLaunchAgent runs [serviceInstall] and prints a
-// success/warning line. Non-fatal on error — the setup proceeds
-// so the user can still install the LaunchAgent later.
-func installLaunchAgent() {
-	if err := serviceInstall(); err != nil {
+// installLaunchAgent writes the plist via [writeLaunchAgentPlist],
+// prints a success/warning line, and reports whether it worked.
+// Unlike [serviceInstall] it does not bootstrap the agent: that
+// is left to [startDaemonNow], since a second `launchctl
+// bootstrap` of a loaded agent fails. Non-fatal on error — the
+// setup proceeds so the user can still install the LaunchAgent
+// later.
+func installLaunchAgent() bool {
+	if err := writeLaunchAgentPlist(); err != nil {
 		fmt.Printf("⚠ could not install LaunchAgent: %v\n", err)
-		return
+		return false
 	}
 	fmt.Println("▸ LaunchAgent installed  ✓")
+	return true
 }
 
 // installSudoersEntry runs [installSudoersFile] with a fallback

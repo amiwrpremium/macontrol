@@ -26,7 +26,7 @@ macontrol first-run setup. Press Ctrl-C to abort.
 ▸ Writing whitelist to Keychain (com.amiwrpremium.macontrol.whitelist)  ✓
 ▸ Install LaunchAgent so macontrol starts at login? [Y/n] y
 ▸ LaunchAgent installed  ✓
-▸ Install narrow sudoers entry (shutdown/pmset/wdutil/powermetrics/systemsetup)? [y/N] y
+▸ Install narrow sudoers entry (shutdown/pmset/wdutil/powermetrics/systemsetup/sntp)? [y/N] y
   Password:
 ▸ /etc/sudoers.d/macontrol written  ✓
 
@@ -48,9 +48,9 @@ Done. Send /start to @amiwrpremium_macontrol_bot.
 | Bot token | Hidden input (no echo). The wizard immediately validates it by calling Telegram's `getMe` endpoint. If the token is wrong you'll see `token verification failed` and the wizard exits. |
 | Your user ID | First entry on the whitelist. Must be an integer. |
 | Additional user IDs | Comma-separated extra IDs, or empty. |
-| Install LaunchAgent? | Writes `~/Library/LaunchAgents/com.amiwrpremium.macontrol.plist` and `launchctl bootstrap`s it so the daemon starts at login and restarts on crash. Highly recommended. |
-| Install sudoers entry? | Writes `/etc/sudoers.d/macontrol` with NOPASSWD access to only five binaries (`pmset`, `shutdown`, `wdutil info`, `powermetrics`, `systemsetup`). Enables the thermal and timezone features. Skip if you don't want `sudo` configured. |
-| Start the daemon now? | Runs `launchctl bootstrap gui/$UID ...` to start the daemon immediately, without waiting for your next login. |
+| Install LaunchAgent? | Writes `~/Library/LaunchAgents/com.amiwrpremium.macontrol.plist` so launchd starts the daemon at login and restarts it on crash. Highly recommended. |
+| Install sudoers entry? | Writes `/etc/sudoers.d/macontrol` with NOPASSWD access to only six binaries (`pmset`, `shutdown`, `wdutil info`, `powermetrics`, `systemsetup`, `sntp -sS time.apple.com`). Enables the thermal, timezone and time-sync features. Skip if you don't want `sudo` configured. |
+| Start the daemon now? | Runs `launchctl bootstrap gui/$UID ...` to start the daemon immediately, without waiting for your next login. Only asked when the LaunchAgent was installed. |
 
 ### Where things end up
 
