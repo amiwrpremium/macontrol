@@ -22,7 +22,7 @@ import (
 //   - Terminates after the join attempt — Done=true on both
 //     success and Join failure.
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleWifi] when the user taps "Join network…".
 func NewJoinWifi(svc *wifi.Service) Flow {
 	return &joinWifiFlow{svc: svc}

@@ -29,7 +29,7 @@ bots use, and it works behind any NAT.
 
 ```text
                                    ┌───────────────────────────────────────────────────┐
-                                   │              bot.Start(ctx, token, deps)          │
+                                   │      bot.New(token, deps) + bot.Run(ctx, ...)     │
                                    │                                                   │
    go-telegram/bot library  ──────▶│  long-poll loop running in its own goroutine      │
                                    │                                                   │
@@ -124,8 +124,8 @@ update.Message.Text not "/" and not empty
   → bot.dispatchFlow
   → flow, ok = deps.Flows.Active(chatID)
   → if ok:
-      response = flow.Handle(ctx, text)
-      if response.Done: deps.Flows.Finish(chatID)
+      response = flow.Handle(ctx, text)   # serialised per flow by the registry
+      if response.Done: deps.Flows.Finish(chatID, flow)
       bot.SendMessage(ctx, chatID, response.Text, response.Markup)
   → if not ok:
       log.Debug("ignored plain text")

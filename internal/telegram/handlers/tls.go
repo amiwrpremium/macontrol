@@ -138,11 +138,12 @@ func handleToolsClip(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, 
 		_, kb := keyboards.Tools(d.Capability.Features)
 		return r.Edit(ctx, q, body, kb)
 	case "set":
+		chatID, err := r.callbackChat(ctx, q)
+		if err != nil {
+			return err
+		}
 		r.Ack(ctx, q)
-		chatID := q.Message.Message.Chat.ID
-		f := flows.NewClipSet(svc)
-		d.FlowReg.Install(chatID, f)
-		return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+		return startFlow(ctx, r, chatID, flows.NewClipSet(svc))
 	}
 	return nil
 }
@@ -199,20 +200,22 @@ func handleToolsTzSearch(ctx context.Context, d *bot.Deps, q *models.CallbackQue
 	if len(data.Args) == 0 {
 		return errEdit(ctx, r, q, "🧭 *Timezone*", fmt.Errorf("missing region"))
 	}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewTimezoneSearch(d.Services.Tools, d.ShortMap, data.Args[0])
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewTimezoneSearch(d.Services.Tools, d.ShortMap, data.Args[0]))
 }
 
 func handleToolsTzType(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, _ callbacks.Data) error {
 	r := Reply{Deps: d}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewTimezone(d.Services.Tools)
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewTimezone(d.Services.Tools))
 }
 
 func handleToolsSyncTime(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, _ callbacks.Data) error {
@@ -349,11 +352,12 @@ func handleToolsShortcutSearch(ctx context.Context, d *bot.Deps, q *models.Callb
 		r.Toast(ctx, q, "Shortcuts CLI needs macOS 13+")
 		return nil
 	}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewShortcutSearch(d.Services.Tools, d.ShortMap)
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewShortcutSearch(d.Services.Tools, d.ShortMap))
 }
 
 func handleToolsShortcutType(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, _ callbacks.Data) error {
@@ -362,11 +366,12 @@ func handleToolsShortcutType(ctx context.Context, d *bot.Deps, q *models.Callbac
 		r.Toast(ctx, q, "Shortcuts CLI needs macOS 13+")
 		return nil
 	}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewShortcut(d.Services.Tools)
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewShortcut(d.Services.Tools))
 }
 
 // renderTzRegions edits the current message to the timezone

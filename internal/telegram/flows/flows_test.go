@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -474,13 +476,100 @@ func TestRegistry_InstallReplacesExisting(t *testing.T) {
 	}
 }
 
-func TestRegistry_FinishAliasesCancel(t *testing.T) {
+func TestRegistry_FinishRemovesFlow(t *testing.T) {
 	t.Parallel()
 	r := flows.NewRegistry(time.Minute)
 	r.Install(7, fakeFlow{name: "x"})
-	r.Finish(7)
+	f, _ := r.Active(7)
+	r.Finish(7, f)
 	if _, ok := r.Active(7); ok {
 		t.Fatal("expected flow gone after Finish")
+	}
+}
+
+func TestRegistry_FinishKeepsReplacement(t *testing.T) {
+	t.Parallel()
+	r := flows.NewRegistry(time.Minute)
+	r.Install(7, fakeFlow{name: "old"})
+	old, _ := r.Active(7)
+	// The user opens another flow while the old one is still
+	// handling its final message; finishing the old one must not
+	// unwire the new one.
+	r.Install(7, fakeFlow{name: "new"})
+	r.Finish(7, old)
+	got, ok := r.Active(7)
+	if !ok || got.Name() != "new" {
+		t.Fatalf("replacement flow lost after finishing the old one: %v %v", got, ok)
+	}
+}
+
+// countingFlow records how its methods are called. Its fields are
+// deliberately unsynchronised, like every real flow's.
+type countingFlow struct {
+	started  bool
+	handled  int
+	inHandle bool
+	overlap  bool
+}
+
+func (*countingFlow) Name() string { return "counting" }
+
+func (f *countingFlow) Start(context.Context) flows.Response {
+	time.Sleep(5 * time.Millisecond)
+	f.started = true
+	return flows.Response{Text: "go"}
+}
+
+func (f *countingFlow) Handle(context.Context, string) flows.Response {
+	if f.inHandle || !f.started {
+		f.overlap = true
+	}
+	f.inHandle = true
+	time.Sleep(time.Millisecond)
+	f.handled++
+	f.inHandle = false
+	return flows.Response{Done: f.handled == 2}
+}
+
+func TestRegistry_SerialisesFlowCalls(t *testing.T) {
+	t.Parallel()
+	r := flows.NewRegistry(time.Minute)
+	cf := &countingFlow{}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if resp := r.Begin(context.Background(), 1, cf); resp.Text != "go" {
+			t.Errorf("Begin returned %+v, want the Start prompt", resp)
+		}
+	}()
+	// Messages race Begin: whichever sees the flow first must wait
+	// for Start, and all of them must take turns.
+	var finished atomic.Bool
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for !finished.Load() {
+				if f, ok := r.Active(1); ok {
+					if resp := f.Handle(context.Background(), "x"); resp.Done {
+						r.Finish(1, f)
+						finished.Store(true)
+					}
+					return
+				}
+				time.Sleep(100 * time.Microsecond)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if cf.overlap {
+		t.Fatal("Handle ran before Start finished or overlapped another Handle")
+	}
+	if cf.handled != 2 {
+		t.Fatalf("flow handled %d messages; it must stop after reporting Done", cf.handled)
 	}
 }
 

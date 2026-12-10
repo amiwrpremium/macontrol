@@ -88,8 +88,10 @@ func (CallbackRouter) Handle(ctx context.Context, d *bot.Deps, update *models.Up
 	// other namespace (or pressing Back/Home via NSNav) means the
 	// user is no longer looking at it, so the goroutine should
 	// stop.
-	if data.Namespace != callbacks.NSMusic && d.MusicRefresh != nil && q.Message.Message != nil {
-		d.MusicRefresh.Stop(q.Message.Message.Chat.ID)
+	if data.Namespace != callbacks.NSMusic && d.MusicRefresh != nil {
+		if chatID, _, ok := callbackMessage(q); ok {
+			d.MusicRefresh.Stop(chatID)
+		}
 	}
 	h, ok := namespaceDispatch[data.Namespace]
 	if !ok {

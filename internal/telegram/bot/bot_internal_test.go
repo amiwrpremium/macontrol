@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"context"
 	"log/slog"
 	"testing"
 
@@ -29,17 +28,20 @@ func TestIsCommand(t *testing.T) {
 	}
 }
 
-func TestStart_InvalidTokenReturnsError(t *testing.T) {
+func TestNew_InvalidTokenReturnsError(t *testing.T) {
 	t.Parallel()
-	// tgbot.New rejects empty/malformed tokens — Start should propagate
-	// that as a wrapped error without panicking.
+	// tgbot.New rejects empty/malformed tokens — New should propagate
+	// that as a wrapped error without panicking, and leave d alone.
 	d := &Deps{
 		Logger:    slog.New(slog.DiscardHandler),
 		Whitelist: NewWhitelist(nil),
 	}
-	err := Start(context.Background(), "", d)
+	b, err := New("", d)
 	if err == nil {
-		t.Fatal("expected error from Start with empty token")
+		t.Fatal("expected error from New with empty token")
+	}
+	if b != nil || d.Bot != nil {
+		t.Fatal("New must not return or store a client on error")
 	}
 }
 

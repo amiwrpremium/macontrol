@@ -70,19 +70,20 @@ type Response struct {
 //   - Constructed by a per-flow `New…` constructor (e.g.
 //     [NewClipSet], [NewJoinWifi]) wiring in the relevant domain
 //     [Service]. The handler that opens the flow then installs
-//     it on the chat via [Registry.Install].
-//   - The dispatcher calls Start once (its return becomes the
-//     opening prompt sent to the user) and Handle once per
-//     subsequent text message until a Response with Done=true
-//     unwires the flow.
+//     it on the chat via [Registry.Begin], which also runs Start
+//     (its return becomes the opening prompt sent to the user).
+//   - The dispatcher calls Handle once per subsequent text
+//     message until a Response with Done=true unwires the flow.
 //   - The "/cancel" command is consumed by the dispatcher BEFORE
 //     reaching Handle — flows do not need to special-case it.
 //
 // Concurrency:
 //   - Flows are not expected to be safe for concurrent calls.
-//     The dispatcher serialises Start and Handle per chat (one
-//     active flow per chat); a flow may freely mutate its own
-//     state across calls.
+//     The bot library runs each update on its own goroutine, so
+//     the [Registry] serialises Start and Handle per installed
+//     flow, and stops calling Handle once it has returned
+//     Done=true. A flow may freely mutate its own state across
+//     calls, provided it is reached through the Registry.
 type Flow interface {
 	// Name returns a stable identifier for log lines, typically
 	// "<namespace>:<action>", e.g. "tls:clip-set" or "wif:join".

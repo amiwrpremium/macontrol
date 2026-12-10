@@ -18,7 +18,7 @@ import (
 //   - One-shot: terminates after a single user reply (success
 //     or failure both set Done=true).
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleTools] when the user taps "Set clipboard…".
 func NewClipSet(svc *tools.Service) Flow { return &clipSetFlow{svc: svc} }
 

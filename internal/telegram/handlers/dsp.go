@@ -95,11 +95,12 @@ func handleDisplayNudge(ctx context.Context, d *bot.Deps, q *models.CallbackQuer
 
 func handleDisplaySet(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, _ callbacks.Data) error {
 	r := Reply{Deps: d}
+	chatID, err := r.callbackChat(ctx, q)
+	if err != nil {
+		return err
+	}
 	r.Ack(ctx, q)
-	chatID := q.Message.Message.Chat.ID
-	f := flows.NewSetBrightness(d.Services.Display)
-	d.FlowReg.Install(chatID, f)
-	return sendFlowPrompt(ctx, r, chatID, f.Start(ctx))
+	return startFlow(ctx, r, chatID, flows.NewSetBrightness(d.Services.Display))
 }
 
 func handleDisplayScreensaver(ctx context.Context, d *bot.Deps, q *models.CallbackQuery, _ callbacks.Data) error {

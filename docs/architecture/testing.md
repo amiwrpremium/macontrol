@@ -167,7 +167,7 @@ real Mac integration test.
 
 | Area | Why not |
 |---|---|
-| `cmd/macontrol/daemon.go` `runDaemon()` | Wires signal handlers, calls `bot.Start` (blocking long-poll). Practically integration-only. |
+| `cmd/macontrol/daemon.go` `runDaemon()` | Wires signal handlers, calls `bot.New` and `bot.Run` (blocking long-poll). Practically integration-only. |
 | `cmd/macontrol/setup.go` interactive prompts | `term.ReadPassword` reads from a real TTY. Refactoring to inject a `Reader` would help; not done yet. |
 | `cmd/macontrol/service.go` launchctl calls | Shells out to `launchctl bootstrap/bootout` which require launchd; not testable on Linux CI. |
 | Real macOS subprocess invocations (any `osascript`, `pmset`, etc.) | Domain tests use `runner.Fake`, not real binaries. The mapping from "callsite ↔ exact CLI invocation" is verified by reading code, not by running it. |

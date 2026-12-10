@@ -24,7 +24,7 @@ import (
 //     this flow. The Top-10 → per-process drill-down provides
 //     SIGKILL via [keyboards.SystemKillConfirm].
 //
-// Wire it into the chat with [Registry.Install] from
+// Wire it into the chat with [Registry.Begin] from
 // [handlers.handleSystem] when the user taps "Kill process…".
 func NewKillProc(svc *system.Service) Flow {
 	return &killProcFlow{svc: svc}
