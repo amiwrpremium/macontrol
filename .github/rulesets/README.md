@@ -65,3 +65,14 @@ they harmonise rather than conflict.
 - `required_approving_review_count: 0` on `branch-master.json` reflects
   the solo-maintained status. When/if the project grows past one
   maintainer, raise this number and re-import the ruleset.
+- `strict_required_status_checks_policy` is **false** on
+  `branch-master.json`: PRs need green required checks but don't have
+  to be rebased onto the latest `master` first. With it on, every merge
+  left the other open PRs `BEHIND` and re-ran their full CI, and
+  release-please's release PR (refreshed only when its notes change)
+  stalled after `chore` merges.
+- When updating the live ruleset, build the `PUT` body from the live
+  `GET` (`jq '{name, target, enforcement, conditions, rules,
+  bypass_actors}'`) rather than from the file: the `_comment` keys are
+  not part of the API schema. The file mirrors every live field so the
+  two can be diffed.

@@ -1,5 +1,5 @@
 {
-  "_comment": "Branch ruleset for `master`. Imported once via `gh api repos/amiwrpremium/macontrol/rulesets --method POST --input .github/rulesets/branch-master.json`. Update in place: `gh api repos/.../rulesets/<id> --method PUT --input ...`. The ruleset supersedes the legacy branch-protection block in `.github/settings.yml`. Required-check `context` values are the GitHub-published check names — they match per-job `name:` fields in .github/workflows/{ci,codeql,extra-lint,gosec,dependency-review,gitleaks,trufflehog,trivy,license-check,pr-title}.yml. Note the `enforce SHA pinning` check from pin-check.yml is intentionally NOT in this list: pin-check.yml has a paths filter (only runs when .github/workflows/** or .github/actions/** change), so under strict_required_status_checks_policy it would block every release PR (which doesn't touch workflow files). pin-check still gates workflow-changing PRs because it runs on those events; it's just not a per-PR required check. The `required_signatures` rule is also absent: release-please-action and Renovate don't sign their commits, so requiring verified signatures on PR branch tips would permanently block every bot-driven PR. Master commits stay signed end-to-end because GitHub's web-flow API signs every squash-merge commit with its verified GPG key — the squash commit landing on master IS verified even when the PR branch's intermediate commits aren't. Conventional-commit format on the squash commit is covered by pr-title.yml (validates the PR title) plus `settings.yml`'s `squash_merge_commit_title: PR_TITLE`. The pull_request rule has required_approving_review_count: 0 and require_code_owner_review: false because the project is solo-maintained — there's no reviewer pool other than the author. Changes still must go through a PR (not direct push), and status checks + signing remain the substantive quality gate. When/if the project grows past one maintainer, raise the review count and flip code-owner review back on.",
+  "_comment": "Branch ruleset for `master`. Imported once via `gh api repos/amiwrpremium/macontrol/rulesets --method POST --input .github/rulesets/branch-master.json`. Update in place: `gh api repos/.../rulesets/<id> --method PUT --input ...`. The ruleset supersedes the legacy branch-protection block in `.github/settings.yml`. Required-check `context` values are the GitHub-published check names — they match per-job `name:` fields in .github/workflows/{ci,codeql,extra-lint,gosec,dependency-review,gitleaks,trufflehog,trivy,license-check,pr-title}.yml. Note the `enforce SHA pinning` check from pin-check.yml is intentionally NOT in this list: pin-check.yml has a paths filter (only runs when .github/workflows/** or .github/actions/** change), so as a required check it would never report on, and therefore block, every release PR (which doesn't touch workflow files). strict_required_status_checks_policy is false: PRs need green required checks but don't have to be rebased onto the latest master first, because with release-please and Renovate auto-merge every merge would otherwise leave the other open PRs BEHIND and re-run their full CI (release PRs only get refreshed when their notes change, so they stalled). Master's push CI still runs on every merge. pin-check still gates workflow-changing PRs because it runs on those events; it's just not a per-PR required check. The `required_signatures` rule is also absent: release-please-action and Renovate don't sign their commits, so requiring verified signatures on PR branch tips would permanently block every bot-driven PR. Master commits stay signed end-to-end because GitHub's web-flow API signs every squash-merge commit with its verified GPG key — the squash commit landing on master IS verified even when the PR branch's intermediate commits aren't. Conventional-commit format on the squash commit is covered by pr-title.yml (validates the PR title) plus `settings.yml`'s `squash_merge_commit_title: PR_TITLE`. The pull_request rule has required_approving_review_count: 0 and require_code_owner_review: false because the project is solo-maintained — there's no reviewer pool other than the author. Changes still must go through a PR (not direct push), and status checks + signing remain the substantive quality gate. When/if the project grows past one maintainer, raise the review count and flip code-owner review back on.",
   "name": "master-branch-protection",
   "target": "branch",
   "enforcement": "active",
@@ -28,13 +28,17 @@
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": false,
         "require_last_push_approval": false,
-        "required_review_thread_resolution": true
+        "required_review_thread_resolution": true,
+        "required_reviewers": [],
+        "require_extra_approval_for_unattributed_changes": true,
+        "allowed_merge_methods": ["merge", "squash", "rebase"]
       }
     },
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": true,
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "Lint" },
           { "context": "Test (ubuntu-latest)" },

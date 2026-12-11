@@ -137,25 +137,53 @@ macontrol` works for users.
 
 ## Required configuration
 
-Two repository secrets:
+Repository secrets used by the release and Scorecard pipelines:
 
 | Secret | Used by | Scope |
 |---|---|---|
-| `RELEASE_PLEASE_PAT` | `release-please.yml` | Fine-grained PAT, `amiwrpremium/macontrol` only, `Contents: write` + `Pull requests: write`. Tag created by this PAT triggers `release.yml` (the workflow's default `GITHUB_TOKEN` doesn't cascade — see GitHub's anti-recursion rule). |
-| `HOMEBREW_TAP_TOKEN` | `release.yml` (GoReleaser) | Fine-grained PAT, `amiwrpremium/homebrew-tap` only, `Contents: write`. Used to push the formula update. |
+| `RELEASE_PLEASE_PAT` | `release-please.yml` | Fine-grained PAT, `amiwrpremium/macontrol` only, `Contents: Read and write` + `Pull requests: Read and write`. Tag created by this PAT triggers `release.yml` (the workflow's default `GITHUB_TOKEN` doesn't cascade — see GitHub's anti-recursion rule). |
+| `HOMEBREW_TAP_TOKEN` | `release.yml` (GoReleaser) | Fine-grained PAT, **`amiwrpremium/homebrew-tap`** only (not `macontrol`), `Contents: Read and write`. Used to push the formula update. |
+| `SCORECARD_TOKEN` | `scorecards.yml` | Fine-grained PAT, `amiwrpremium/macontrol` only, `Administration: Read`. |
+
+[`token-expiry.yml`](../../.github/workflows/token-expiry.yml) checks
+all three every Monday: missing, invalid (401), expiring within 14
+days, and, for the two tokens that push, whether they can actually
+write to their repository. It opens one tracking issue and closes it
+once every token passes. Run it on demand after rotating a token:
+`gh workflow run token-expiry.yml`.
+
+Pick a long expiry when you create these tokens. Fine-grained PATs
+default to 30 days, which is how all three expired in 2026.
 
 If `RELEASE_PLEASE_PAT` is missing or expired:
 
-- The `release-please.yml` job fails when trying to push commits or
-  create the tag.
+- The `release-please.yml` job fails with `Bad credentials` when trying
+  to push commits or create the tag.
 - No release PR opens (or the existing one stops updating).
-- Fix: rotate the PAT (see runbook below).
+- Fix: rotate the PAT (see runbook below), then re-run the failed
+  `release-please` run (`gh run rerun <id>`); re-runs read the current
+  secret.
 
-If `HOMEBREW_TAP_TOKEN` is missing or expired:
+If `HOMEBREW_TAP_TOKEN` is missing, expired, or scoped wrong:
 
-- `release.yml` fails the homebrew-tap update step.
-- The GitHub Release is still created with the tarball; you'd just
-  need to manually update the formula.
+- `release.yml` fails in the GoReleaser step at `homebrew formula`, and
+  the `SLSA provenance` job is skipped. The GitHub Release itself is
+  already published with the tarball, checksums, SBOMs and signatures.
+- **401 `Bad credentials`**: the token is expired, revoked or wrong.
+  Create a new one and update the secret.
+- **403 `Resource not accessible by personal access token`**: the token
+  is valid but can't write to `amiwrpremium/homebrew-tap`, usually
+  because it was created for `macontrol` or with read-only Contents.
+  Edit the existing token at
+  <https://github.com/settings/personal-access-tokens> (repository
+  access and permissions can be changed in place; the token value, and
+  so the secret, stays the same).
+- To ship the formula for a release that already failed, update
+  `Formula/macontrol.rb` in the tap by hand: change only `version`, the
+  download `url` and `sha256` (from the release's `checksums.txt`),
+  commit it as `chore(tap): macontrol vX.Y.Z`. That is what GoReleaser
+  would have written as long as `.goreleaser.yaml` didn't change
+  between the two tags. v1.0.3 was finished this way.
 
 ### `RELEASE_PLEASE_PAT` rotation
 

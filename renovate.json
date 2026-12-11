@@ -26,19 +26,29 @@
     "labels": ["security"],
     "automerge": false
   },
-  "packageRules": [
+  "customManagers": [
     {
-      "matchManagers": ["gomod"],
-      "matchDepNames": ["go"],
-      "enabled": false,
-      "description": "Don't auto-bump the `go` directive. Pinning a patch is unnecessarily restrictive; the toolchain is bumped manually when stdlib CVEs warrant it."
-    },
+      "customType": "regex",
+      "description": "Track `go install|run <module>[/cmd/<tool>]@vX.Y.Z` pins in workflows and the Makefile (@latest is ignored). depName is the Go module root: a trailing /cmd/<tool> package path stays in the file but is left out of depName, because the Go proxy only answers for module paths (golang.org/x/vuln/cmd/govulncheck/@v/list is a 404, golang.org/x/vuln/@v/list is not).",
+      "managerFilePatterns": [
+        "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/(^|/)Makefile$/"
+      ],
+      "matchStrings": [
+        "\\bgo (?:install|run)(?:\\s+-\\S+)*\\s+(?<depName>[^@\\s]+?)(?:/cmd/[^@\\s]+)?@(?<currentValue>v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)"
+      ],
+      "datasourceTemplate": "go",
+      "versioningTemplate": "semver",
+      "depTypeTemplate": "go-install"
+    }
+  ],
+  "packageRules": [
     {
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true,
       "groupName": "go modules (non-major)",
-      "description": "Auto-merge non-major Go-module bumps once CI is green. Single grouped PR per week keeps the merge queue quiet."
+      "description": "Auto-merge non-major Go-module bumps once CI is green. Single grouped PR per week keeps the merge queue quiet. The go directive is split back out of this group by the go-directive rules below (later rules win)."
     },
     {
       "matchManagers": ["gomod"],
@@ -46,6 +56,34 @@
       "automerge": false,
       "labels": ["dependencies", "major"],
       "description": "Major Go-module bumps need manual review — API surface may have changed."
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang", "toolchain"],
+      "rangeStrategy": "bump",
+      "separateMinorPatch": true,
+      "groupName": "go directive",
+      "semanticCommitType": "fix",
+      "description": "Keep the go.mod `go` directive (and a `toolchain` line, if one is ever added) current. CI's actions/setup-go installs exactly that patch release and govulncheck is a required check, so a stale directive blocks every PR once a stdlib CVE is published. Renovate models the directive as depName `go`, depType `golang`, versioning `go-mod-directive`; with rangeStrategy=bump it proposes full patch versions (1.27.6). groupName gives each update type its own branch so it never rides in the gomod non-major group. `fix` so release-please ships a build made with the patched toolchain. rangeStrategy and separateMinorPatch are lookup-time options, so they live in this rule, which has no matchUpdateTypes. Must stay after the gomod rules above."
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang", "toolchain"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true,
+      "schedule": ["at any time"],
+      "description": "Go patch releases (1.27.5 -> 1.27.6) carry stdlib security fixes and the required `Vulnerability scan` check fails on every PR until the directive moves, so open these outside the weekly window and automerge once CI is green."
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang", "toolchain"],
+      "matchUpdateTypes": ["minor", "major"],
+      "automerge": false,
+      "labels": ["dependencies", "go", "review-required"],
+      "description": "Go minor releases (1.27 -> 1.28) raise the minimum Go for anyone building from source, and .golangci.yml `run.go` plus the docs have to move with them: separate PR, no automerge."
     },
     {
       "matchManagers": ["github-actions"],
@@ -65,6 +103,23 @@
       "automerge": false,
       "labels": ["dependencies", "major"],
       "description": "Major GitHub Action bumps need manual review — semantics may change between major versions."
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchDepTypes": ["go-install"],
+      "groupName": "github actions",
+      "automerge": true,
+      "description": "CI tools pinned as `go install <module>@vX.Y.Z` (govulncheck, go-test-coverage, go-licenses) ride in the weekly github actions PR and automerge on minor/patch."
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchDepTypes": ["go-install"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "go install tools",
+      "automerge": false,
+      "dependencyDashboardApproval": true,
+      "labels": ["dependencies", "major"],
+      "description": "A new major of a Go module changes its import path (/v2, /v3, ...), but this regex manager only rewrites the version, so the PR would install a path that does not exist (go-licenses v2 lives at github.com/google/go-licenses/v2). Wait for Dependency Dashboard approval, then fix the path by hand in the PR."
     }
   ],
   "prHourlyLimit": 4,

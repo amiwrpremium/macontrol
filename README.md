@@ -219,6 +219,7 @@ you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 | Workflow | Triggers | Gates |
 |---|---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | push, PR | lint (golangci-lint v2), test (`-race`, matrix: ubuntu-latest + macos-latest), build (darwin/arm64), govulncheck, short fuzz pass |
+| [`ci-retry.yml`](.github/workflows/ci-retry.yml) | CI completed, manual | re-run `Test (macos-latest)` (max 2×) when no hosted macOS runner picked it up |
 | [`codeql.yml`](.github/workflows/codeql.yml) | push, PR, weekly | CodeQL SAST → Security tab |
 | [`gosec.yml`](.github/workflows/gosec.yml) | push, PR | gosec SARIF → Security tab |
 | [`trivy.yml`](.github/workflows/trivy.yml) | push, PR, daily | filesystem + secret + config (IaC) scans → Security tab |
@@ -235,6 +236,7 @@ you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 | [`labeler.yml`](.github/workflows/labeler.yml) | PR | apply `area:*` labels by changed file paths |
 | [`auto-assign.yml`](.github/workflows/auto-assign.yml) | PR | reviewer + assignee on human-authored PRs |
 | [`stale.yml`](.github/workflows/stale.yml) | weekly | mark + close inactive issues + PRs |
+| [`token-expiry.yml`](.github/workflows/token-expiry.yml) | weekly, manual | release/tap/Scorecard PATs: validity, expiry within 14 days, write access → one tracking issue |
 
 ## Required repository secrets
 

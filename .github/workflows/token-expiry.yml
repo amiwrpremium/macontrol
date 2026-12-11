@@ -1,0 +1,286 @@
+name: token-expiry
+
+# Weekly health check for the long-lived PAT secrets the release
+# and Scorecard pipelines depend on. A broken token fails nothing
+# until the next release: the tag never cascades to release.yml,
+# or the Homebrew formula silently stops updating. This job notices
+# up to 14 days ahead and keeps exactly one tracking issue open
+# until every token passes again.
+#
+# Two checks per token:
+#   1. Expiry: GET /rate_limit (available to fine-grained PATs and
+#      free of rate-limit cost). PAT-authenticated responses carry a
+#      `GitHub-Authentication-Token-Expiration` header; no header on
+#      a 200 means the token was created without an expiry. A 401
+#      ("Bad credentials") means expired, revoked or a wrong value.
+#   2. Write access, for the tokens that must push: create a git
+#      blob (POST /repos/{repo}/git/blobs) in the repository the
+#      token writes to. That needs Contents: write, so a 403 means
+#      the token is valid but scoped to the wrong repository or
+#      read-only, which is what broke the v1.0.3 Homebrew update.
+#      A blob is content-addressed and referenced by no commit, ref
+#      or branch: the probe always writes the same object and
+#      changes nothing visible. Reads can't stand in for this
+#      check, because every fine-grained PAT can read public repos.
+#
+# Token hygiene: secrets reach the script only through env, are
+# re-masked, and go to curl on stdin (`-H @-`) so they never show
+# up in a process argv. Response bodies are discarded.
+
+on:
+  schedule:
+    - cron: '41 7 * * 1' # Mondays at 07:41 UTC
+  workflow_dispatch:
+    inputs:
+      # Raise this on a manual run (e.g. 400) to exercise the
+      # issue open / comment / close path without touching secrets.
+      warn_days:
+        description: Flag tokens that expire within this many days
+        type: number
+        default: 14
+
+# Default-deny at the workflow level. The single job opts into
+# the narrowest scope it needs.
+permissions: {}
+
+# One run at a time, never cancelled mid-way, so two manual
+# dispatches can't race each other into opening duplicate issues.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check PAT expiry and access
+    # Forks have none of these secrets; without this guard a fork
+    # that enables scheduled workflows would file "missing" issues.
+    if: github.repository == 'amiwrpremium/macontrol'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Search, open, comment on and close the tracking issue with
+      # the workflow's own GITHUB_TOKEN. The PATs under test are
+      # only used for the probes below.
+      issues: write
+    env:
+      # `inputs` is empty on scheduled runs, hence the fallback.
+      WARN_DAYS: ${{ inputs.warn_days || 14 }}
+      REPO: ${{ github.repository }}
+      TAP_REPO: ${{ github.repository_owner }}/homebrew-tap
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check PAT validity, expiry and write access
+        id: check
+        env:
+          RELEASE_PLEASE_PAT: ${{ secrets.RELEASE_PLEASE_PAT }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          SCORECARD_TOKEN: ${{ secrets.SCORECARD_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          case "$WARN_DAYS" in
+            '' | *[!0-9]*)
+              echo "::error::warn_days must be a whole number of days, got '${WARN_DAYS}'"
+              exit 1
+              ;;
+          esac
+
+          report="${RUNNER_TEMP}/token-report.md"
+          headers="${RUNNER_TEMP}/token-headers.txt"
+          now=$(date -u +%s)
+          warn_secs=$((WARN_DAYS * 86400))
+          problems=0
+
+          # The repository each token must be able to write to; empty
+          # means the token only reads (Scorecard: Administration: read).
+          write_repo() {
+            case "$1" in
+              RELEASE_PLEASE_PAT) echo "$REPO" ;;
+              HOMEBREW_TAP_TOKEN) echo "$TAP_REPO" ;;
+              *) echo '' ;;
+            esac
+          }
+
+          {
+            echo '| Secret | Status | Expires (UTC) | Days left | Write access |'
+            echo '| --- | --- | --- | --- | --- |'
+          } > "$report"
+
+          for name in RELEASE_PLEASE_PAT HOMEBREW_TAP_TOKEN SCORECARD_TOKEN; do
+            token="${!name:-}"
+            target=$(write_repo "$name")
+            expires='-'
+            days='-'
+            access='not needed'
+            bad=1
+
+            if [ -z "$token" ]; then
+              status='MISSING: secret is empty or not set'
+              access='-'
+            else
+              # Actions already masks secrets; re-registering is a
+              # cheap defence in case the value is ever transformed.
+              echo "::add-mask::${token}"
+
+              # The Authorization header is read from stdin, so the
+              # token never appears in curl's argv. -D saves response
+              # headers only; the body is discarded.
+              rm -f "$headers"
+              code=$(printf 'Authorization: Bearer %s\n' "$token" \
+                | curl -sS -o /dev/null -D "$headers" -w '%{http_code}' \
+                    --retry 3 --retry-delay 5 --max-time 30 \
+                    -H @- -H 'Accept: application/vnd.github+json' \
+                    https://api.github.com/rate_limit) || code='000'
+
+              case "$code" in
+                200)
+                  # Classic PATs send "2026-12-31 23:00:00 UTC",
+                  # fine-grained PATs "2026-12-31 23:00:00 +0100".
+                  # GNU date parses both.
+                  raw=$(grep -i '^github-authentication-token-expiration:' "$headers" \
+                    | head -n 1 | cut -d: -f2- | tr -d '\r' | sed 's/^[[:space:]]*//') || raw=''
+                  if [ -z "$raw" ]; then
+                    status='OK: valid, created without an expiration date'
+                    bad=0
+                  elif ! exp=$(date -u -d "$raw" +%s 2>/dev/null); then
+                    status="UNKNOWN: valid, but expiry header not parseable (${raw})"
+                  else
+                    expires=$(date -u -d "@${exp}" '+%Y-%m-%d %H:%M')
+                    days=$(( (exp - now) / 86400 ))
+                    if [ $((exp - now)) -le "$warn_secs" ]; then
+                      status="EXPIRING: valid, but expires within ${WARN_DAYS} days"
+                    else
+                      status='OK: valid'
+                      bad=0
+                    fi
+                  fi
+                  ;;
+                401)
+                  status='INVALID: HTTP 401 Bad credentials (expired, revoked or wrong value)'
+                  ;;
+                *)
+                  status="UNKNOWN: could not verify (HTTP ${code})"
+                  ;;
+              esac
+
+              # Write probe, only for a token that authenticated.
+              if [ -n "$target" ] && [ "$code" = 200 ]; then
+                wcode=$(printf 'Authorization: Bearer %s\n' "$token" \
+                  | curl -sS -o /dev/null -w '%{http_code}' \
+                      --retry 3 --retry-delay 5 --max-time 30 \
+                      -H @- -H 'Accept: application/vnd.github+json' \
+                      -X POST --data '{"content":"macontrol token-expiry write probe\n","encoding":"utf-8"}' \
+                      "https://api.github.com/repos/${target}/git/blobs") || wcode='000'
+                case "$wcode" in
+                  201)
+                    access="OK: can write to ${target}"
+                    ;;
+                  403 | 404)
+                    access="NO WRITE ACCESS to ${target} (HTTP ${wcode}): needs Contents: Read and write on it"
+                    bad=1
+                    ;;
+                  *)
+                    access="UNKNOWN: write probe on ${target} returned HTTP ${wcode}"
+                    bad=1
+                    ;;
+                esac
+              elif [ -n "$target" ]; then
+                access='not checked (token did not authenticate)'
+              fi
+              token=''
+            fi
+
+            if [ "$bad" -eq 1 ]; then
+              problems=$((problems + 1))
+              echo "::warning title=${name}::${status}; write access: ${access}"
+            fi
+            echo "| ${name} | ${status} | ${expires} | ${days} | ${access} |" >> "$report"
+          done
+
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          echo "problems=${problems}" >> "$GITHUB_OUTPUT"
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROBLEMS: ${{ steps.check.outputs.problems }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUE_TITLE: CI PAT secrets are expiring or invalid
+        run: |
+          set -euo pipefail
+
+          report="${RUNNER_TEMP}/token-report.md"
+          body="${RUNNER_TEMP}/issue-body.md"
+
+          # Exact-title match over the plain open-issue list (no
+          # search index, so no lag after a fresh create). If a
+          # duplicate ever slipped through, the oldest one wins.
+          existing=$(gh issue list --state open --limit 200 --json number,title \
+            | jq -r --arg t "$ISSUE_TITLE" '[.[] | select(.title == $t) | .number] | min // empty')
+
+          if [ "$PROBLEMS" -eq 0 ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" \
+                --comment "All PAT secrets passed in ${RUN_URL}. Closing."
+              echo "closed #${existing}"
+            else
+              echo "all PAT secrets passed; no open issue to close"
+            fi
+            exit 0
+          fi
+
+          if [ -n "$existing" ]; then
+            {
+              echo "Still failing on $(date -u '+%Y-%m-%d'): ${RUN_URL}"
+              echo
+              cat "$report"
+            } > "$body"
+            gh issue comment "$existing" --body-file "$body"
+            echo "commented on #${existing}"
+            exit 0
+          fi
+
+          cat > "$body" <<EOF
+          <!-- Managed by .github/workflows/token-expiry.yml. Closed automatically once every token passes. -->
+          The weekly token check found ${PROBLEMS} PAT secret(s) that are missing, invalid,
+          expire within ${WARN_DAYS} days, or can't write where they need to. Run: ${RUN_URL}
+
+          $(cat "$report")
+
+          ### Fix
+
+          - **No write access** (token valid, wrong scope): edit the existing token at
+            <https://github.com/settings/personal-access-tokens>. Changing its repository access or
+            permissions keeps the same value, so the secret does not need updating.
+          - **Expiring, invalid or missing**: create a new fine-grained PAT at
+            <https://github.com/settings/personal-access-tokens/new> and store it with
+            \`gh secret set <NAME> --repo ${GH_REPO}\` (it prompts for the value).
+
+          Required access:
+          - \`RELEASE_PLEASE_PAT\`: \`${GH_REPO}\` only; Contents: Read and write, Pull requests: Read and write.
+          - \`HOMEBREW_TAP_TOKEN\`: \`${TAP_REPO}\` only; Contents: Read and write.
+          - \`SCORECARD_TOKEN\`: \`${GH_REPO}\` only; Administration: Read.
+
+          Then re-run the **token-expiry** workflow; it closes this issue once every token passes.
+          Runbook: \`docs/development/releasing.md\` (Required configuration).
+          EOF
+
+          # `security` is exempt in stale.yml, so the issue can't be
+          # auto-closed as stale. Retry without labels if one was
+          # renamed or deleted.
+          gh issue create --title "$ISSUE_TITLE" --body-file "$body" \
+              --label security --label 'area:ci' \
+            || gh issue create --title "$ISSUE_TITLE" --body-file "$body"
+
+      - name: Fail the run when a token needs attention
+        if: steps.check.outputs.problems != '0'
+        env:
+          PROBLEMS: ${{ steps.check.outputs.problems }}
+        run: |
+          echo "::error::${PROBLEMS} PAT secret(s) need attention; see the job summary and the tracking issue."
+          exit 1

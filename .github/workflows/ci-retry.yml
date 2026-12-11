@@ -1,0 +1,176 @@
+name: CI retry
+
+# Bounded auto-retry for the required "Test (macos-latest)" check.
+#
+# GitHub's hosted macOS arm64 pool sometimes runs out of capacity.
+# The job then never gets a runner and, after about 15 minutes, ends
+# `cancelled` with the check-run annotation "The job was not acquired
+# by Runner of type hosted even after multiple attempts". The CI run
+# concludes `failure` and the required check stays red until someone
+# re-runs it by hand.
+#
+# This workflow fires when a CI run completes and re-runs ONLY that
+# macOS job, and only when all of the following hold:
+#   - The job was cancelled without ever getting a runner, and its
+#     annotation says "was not acquired by Runner". CI's
+#     `cancel-in-progress` also leaves superseded jobs `cancelled`
+#     with no runner, but their annotation reads "Canceling since a
+#     higher priority waiting request ... exists". Both kinds (and
+#     even green jobs) carry the "capacity constraints" notice, so
+#     that notice is not used.
+#   - The run is still the newest CI run for its branch and event,
+#     and its head SHA is still the branch tip. A re-run joins CI's
+#     concurrency group again and would cancel the newer run.
+#   - The run came from this repository, not a fork.
+#   - run_attempt is below MAX_ATTEMPTS. With 3, attempts 1 and 2 may
+#     retry, so a CI run gets at most two automatic re-runs.
+#
+# workflow_run and workflow_dispatch only fire for workflow files on
+# the default branch, so this file takes effect once it is on master.
+# It runs in the base repository with a write token: it never checks
+# out or executes PR code, and event values reach the shell only
+# through env:, never through inline ${{ }} expansion.
+#
+# Dry run: Actions -> CI retry -> Run workflow, enter a CI run id and
+# leave dry_run checked. It prints every check and the decision and
+# re-runs nothing.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI run id to evaluate
+        required: true
+        type: string
+      dry_run:
+        description: Only print the decision, do not re-run
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: retry macOS capacity miss
+    # Cheap pre-filter so green runs and fork runs never take a
+    # runner. A capacity miss concludes the CI run as `failure`,
+    # while a superseded run concludes `cancelled`; both pass here
+    # and the step below tells them apart.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion != 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # POST /actions/jobs/{job_id}/rerun
+      checks: read # GET /check-runs/{check_run_id}/annotations
+      contents: read # GET /branches/{branch}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Re-run the macOS job if no runner picked it up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          JOB_NAME: Test (macos-latest)
+          MAX_ATTEMPTS: '3'
+        run: |
+          set -euo pipefail
+
+          case "$RUN_ID" in
+            '' | *[!0-9]*)
+              echo "::error::run_id must be a numeric CI run id"
+              exit 1
+              ;;
+          esac
+
+          reasons=''
+          skip() { reasons="${reasons}  - $1"$'\n'; }
+
+          # Read the run from the API, not the event payload, so the
+          # workflow_run and workflow_dispatch paths decide on the
+          # same fresh data.
+          run=$(gh api "repos/$REPO/actions/runs/$RUN_ID")
+          path=$(jq -r '.path // ""' <<<"$run")
+          status=$(jq -r '.status // ""' <<<"$run")
+          event=$(jq -r '.event // ""' <<<"$run")
+          head_branch=$(jq -r '.head_branch // ""' <<<"$run")
+          head_sha=$(jq -r '.head_sha // ""' <<<"$run")
+          head_repo=$(jq -r '.head_repository.full_name // ""' <<<"$run")
+          attempt=$(jq -r '.run_attempt // 0' <<<"$run")
+          workflow_id=$(jq -r '.workflow_id // ""' <<<"$run")
+
+          if [ "$path" != ".github/workflows/ci.yml" ]; then
+            echo "::error::run $RUN_ID is not a CI run"
+            exit 1
+          fi
+
+          echo "run $RUN_ID: event=$event branch=$head_branch sha=$head_sha attempt=$attempt status=$status"
+
+          [ "$status" = "completed" ] || skip "run status is '$status', not completed"
+          [ "$head_repo" = "$REPO" ] || skip "run comes from fork '$head_repo'"
+          [ "$attempt" -lt "$MAX_ATTEMPTS" ] || skip "attempt $attempt already reached the cap of $MAX_ATTEMPTS"
+
+          # The macOS job as it ended in the attempt that just finished.
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100")
+          job=$(jq -c --arg name "$JOB_NAME" '[.jobs[] | select(.name == $name)][0] // empty' <<<"$jobs")
+          job_id=''
+          if [ -z "$job" ]; then
+            skip "no '$JOB_NAME' job in attempt $attempt"
+          else
+            job_id=$(jq -r '.id' <<<"$job")
+            job_conclusion=$(jq -r '.conclusion // ""' <<<"$job")
+            runner_id=$(jq -r '.runner_id // 0' <<<"$job")
+            # Take the check-run id from check_run_url rather than
+            # assuming it equals the job id.
+            check_id=$(jq -r '.check_run_url | sub(".*/"; "")' <<<"$job")
+            echo "job $job_id: conclusion=$job_conclusion runner_id=$runner_id check_run=$check_id"
+
+            [ "$job_conclusion" = "cancelled" ] || skip "job conclusion is '$job_conclusion', not cancelled"
+            [ "$runner_id" = "0" ] || skip "job ran on runner $runner_id, so it was not a capacity miss"
+
+            annotations=$(gh api "repos/$REPO/check-runs/$check_id/annotations?per_page=100" --jq '.[].message')
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "annotation: $line"
+            done <<<"$annotations"
+            grep -qF 'was not acquired by Runner' <<<"$annotations" ||
+              skip "no 'not acquired by Runner' annotation (superseded or cancelled by hand)"
+          fi
+
+          # Never resurrect a superseded run: its re-run would cancel
+          # the newer run in the ci-<ref> concurrency group.
+          branch_path=$(jq -rn --arg b "$head_branch" '$b | @uri')
+          tip=$(gh api "repos/$REPO/branches/$branch_path" --jq '.commit.sha' 2>/dev/null) || tip=''
+          [ "$tip" = "$head_sha" ] || skip "head $head_sha is not the tip of its branch any more (tip: ${tip:-branch gone})"
+          latest=$(gh api -X GET "repos/$REPO/actions/workflows/$workflow_id/runs" \
+            -f branch="$head_branch" -f event="$event" -f per_page=1 \
+            --jq '.workflow_runs[0].id // ""')
+          [ "$latest" = "$RUN_ID" ] || skip "newer CI run $latest exists for this branch and event"
+
+          if [ -n "$reasons" ]; then
+            printf 'Not re-running:\n%s' "$reasons"
+            exit 0
+          fi
+
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run: would re-run '$JOB_NAME' (job $job_id) of CI run $RUN_ID"
+            exit 0
+          fi
+
+          gh api -X POST "repos/$REPO/actions/jobs/$job_id/rerun" --silent
+          echo "::notice title=CI retry::Re-ran '$JOB_NAME' (job $job_id) of CI run $RUN_ID as attempt $((attempt + 1)) of $MAX_ATTEMPTS"
