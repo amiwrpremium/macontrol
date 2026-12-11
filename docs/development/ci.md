@@ -118,6 +118,36 @@ matrix value that appears in the name) needs the same change in the
 ruleset, or every PR stays blocked waiting for a check that never
 reports.
 
+Branches do **not** have to be up to date with `master` before merging
+(`strict_required_status_checks_policy: false`). A PR whose required
+checks passed on an older base can merge, and auto-merge fires, without
+a rebase. With release-please and Renovate auto-merge, the strict rule
+left every other open PR `BEHIND` after each merge and re-ran its full
+CI, and release PRs (which release-please only refreshes when their
+notes change) stalled. Master's push CI still runs after every merge.
+Use **Update branch** (`gh pr update-branch <n>`) when a PR touches
+code that changed on `master` since it was opened.
+
+### Automatic retry for macOS capacity misses
+
+`Test (macos-latest)` stays required, but GitHub's hosted macOS arm64
+pool sometimes runs out of capacity: the job never gets a runner and,
+after about 15 minutes, ends `cancelled` with the annotation "The job
+was not acquired by Runner of type hosted even after multiple
+attempts". [`ci-retry.yml`](../../.github/workflows/ci-retry.yml)
+re-runs only that job, at most twice per CI run, and only when the
+annotation matches, the run is still the newest one for its branch, and
+its commit is still the branch tip (so superseded runs are never
+revived). To see what it would decide for a given run without
+re-running anything:
+
+```bash
+gh workflow run ci-retry.yml -f run_id=<CI run id> -f dry_run=true
+```
+
+If all automatic attempts miss, re-run the job by hand:
+`gh run rerun <run id> --failed`.
+
 ## What runs when
 
 | Event | ci.yml | pr-title.yml | codeql.yml | release-please.yml | release.yml |
@@ -178,13 +208,17 @@ Linux-specific.
 ### Build fails
 
 Usually a Go version mismatch. The CI uses `go-version-file: go.mod`,
-which installs exactly the version in the `go` directive (currently
-`go 1.27.5`). If you bumped go.mod to a version that's not yet
-released, CI can't fetch a matching toolchain.
+which installs exactly the version in the `go` directive. If you
+bumped go.mod to a version that's not yet released, CI can't fetch a
+matching toolchain.
 
 Fix: stay on a released version in go.mod. Because CI installs that
-exact patch release, bump it when a new Go patch ships stdlib security
-fixes, otherwise the vulnerability scan starts failing.
+exact patch release, the vulnerability scan fails once a newer Go patch
+ships stdlib security fixes. Renovate keeps the directive current: Go
+patch releases (e.g. 1.27.5 → 1.27.6) open a `fix(deps)` PR at any time
+and auto-merge once CI is green; Go minor releases (1.27 → 1.28) open a
+separate PR labelled `review-required`, because `.golangci.yml`
+`run.go` and the docs have to move with them.
 
 ### Vulnerability scan fails
 
@@ -210,14 +244,34 @@ The PR title isn't valid. See
 5. If it should block PRs, add it to the branch-protection required
    checks (manual UI step).
 
-## Dependabot
+## Dependency updates (Renovate)
 
-`.github/dependabot.yml` schedules weekly updates for Go modules and
-GitHub Actions versions. PRs are auto-opened with `chore(deps):` or
-`ci(deps):` titles.
+[`renovate.json`](../../renovate.json) drives dependency updates on a
+weekly schedule. `.github/dependabot.yml` only covers security alerts.
 
-We auto-merge patch and minor updates after CI passes. Major updates
-need manual review (often involve API changes).
+| What | PR | Merges |
+|---|---|---|
+| Go modules, minor/patch | one grouped `fix(deps)` PR | auto-merge when CI is green |
+| Go modules, major | separate PR, `major` label | manual review |
+| `go` directive in go.mod, patch | `fix(deps)` PR at any time | auto-merge (stdlib security fixes) |
+| `go` directive, minor | separate PR, `review-required` label | manual review |
+| GitHub Actions, minor/patch | grouped `chore(deps)` PR | auto-merge |
+| GitHub Actions, major | separate PR, `major` label | manual review |
+| `go install …@vX.Y.Z` tool pins in workflows (govulncheck, go-test-coverage, go-licenses) | in the GitHub Actions PR | auto-merge |
+| a new major of a `go install` tool | waits for approval on the Dependency Dashboard | approve, then change the `/vN` import path by hand |
+
+## Token health check
+
+[`token-expiry.yml`](../../.github/workflows/token-expiry.yml) runs
+every Monday (and on demand) against `RELEASE_PLEASE_PAT`,
+`HOMEBREW_TAP_TOKEN` and `SCORECARD_TOKEN`. It reports a token that is
+missing, invalid, or expires within 14 days, and checks that the two
+tokens that push can actually write where they need to (a token that is
+valid but scoped to the wrong repository only fails at release time).
+Problems go to a single issue titled "CI PAT secrets are expiring or
+invalid", which closes itself once every token passes again. See
+[releasing.md](releasing.md#required-configuration) for each token's
+required access.
 
 ## Troubleshooting CI
 
