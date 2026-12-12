@@ -57,7 +57,7 @@ jobs:
         # and Scorecard's PinnedDependencies check stays satisfied.
         # Bumped by Renovate (customManagers regex in renovate.json).
         run: |
-          go install github.com/vladopajic/go-test-coverage/v2@v2.18.4
+          go install github.com/vladopajic/go-test-coverage/v2@v2.23.1
           go-test-coverage --config=./.testcoverage.yml
       - name: Upload coverage to Codecov
         if: matrix.os == 'ubuntu-latest'
