@@ -251,5 +251,8 @@ branches:
       allow_force_pushes: false
       allow_deletions: false
       required_conversation_resolution: true
-      required_signatures: true
+      # Off, as in the rulesets: release-please's commits are unsigned,
+      # so requiring signatures would block every release PR. See
+      # .github/rulesets/README.md.
+      required_signatures: false
       restrictions: null

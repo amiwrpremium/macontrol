@@ -58,10 +58,12 @@ they harmonise rather than conflict.
   `branch-master.json`'s required checks. pin-check has a paths filter
   and only fires on PRs that touch `.github/workflows/**` — making it
   required would block every release PR.
-- `required_signatures` is **not** set on either ruleset. release-please
-  and Renovate don't sign their commits; requiring signatures on PR tips
-  would permanently block bot-driven PRs. The substantive control is
-  GitHub's auto-signed squash-merge commit on `master`.
+- `required_signatures` is **not** set on either ruleset, and is `false`
+  in the `branches:` fallback in `.github/settings.yml`. Renovate's
+  commits are signed, but release-please's are not (they are authored
+  as the owner of `RELEASE_PLEASE_PAT`), so requiring signatures would
+  block every release PR. The substantive control is GitHub's
+  auto-signed squash-merge commit on `master`.
 - `required_approving_review_count: 0` on `branch-master.json` reflects
   the solo-maintained status. When/if the project grows past one
   maintainer, raise this number and re-import the ruleset.
