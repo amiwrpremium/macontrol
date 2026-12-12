@@ -147,8 +147,13 @@ brews:
         brew services start macontrol
 
       Some commands need passwordless sudo for a narrow set of binaries
-      (shutdown, pmset, wdutil, powermetrics, systemsetup). The setup
-      wizard can install /etc/sudoers.d/macontrol for you.
+      (shutdown, pmset, wdutil, powermetrics, systemsetup, sntp). The
+      setup wizard can install /etc/sudoers.d/macontrol for you.
+
+      A sudoers file written by macontrol 1.0.2 or earlier has no sntp
+      line, so Tools > Sync time asks for a password. To add it, run:
+
+        macontrol setup --reconfigure
     service: |
       run [opt_bin/"macontrol", "run", "--log-level=info"]
       keep_alive true
