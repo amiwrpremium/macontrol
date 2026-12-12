@@ -42,13 +42,11 @@ jobs:
           cache: true
 
       - name: Install go-licenses
-        # Pinned to the latest v1 release. v2.x renamed the module
-        # path to github.com/google/go-licenses/v2 — a separate
-        # migration when we get there. Renovate tracks this pin
+        # v2 lives at the /v2 module path. Renovate tracks this pin
         # (customManagers regex in renovate.json); a new major waits
-        # for Dependency Dashboard approval because the /v2 path has
+        # for Dependency Dashboard approval because its /vN path has
         # to be changed by hand.
-        run: go install github.com/google/go-licenses@v2.0.1
+        run: go install github.com/google/go-licenses/v2@v2.0.1
 
       - name: Allow-list check
         # `check` exits non-zero if any dep falls outside the
