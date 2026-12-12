@@ -48,7 +48,7 @@ jobs:
         # (customManagers regex in renovate.json); a new major waits
         # for Dependency Dashboard approval because the /v2 path has
         # to be changed by hand.
-        run: go install github.com/google/go-licenses@v1.6.0
+        run: go install github.com/google/go-licenses@v2.0.1
 
       - name: Allow-list check
         # `check` exits non-zero if any dep falls outside the
