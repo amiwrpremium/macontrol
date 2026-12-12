@@ -118,9 +118,9 @@ install-tools: ## Install dev tools (golangci-lint, gofumpt, govulncheck, gorele
 
 tools: install-tools ## Install dev tools used by lint / hooks / lint-extra (superset of install-tools)
 	go install golang.org/x/tools/cmd/goimports@latest
-	go install github.com/evilmartians/lefthook@latest
+	go install github.com/evilmartians/lefthook/v2@latest
 	go install github.com/rhysd/actionlint/cmd/actionlint@latest
-	go install github.com/editorconfig-checker/editorconfig-checker/v3/cmd/editorconfig-checker@latest
+	go install github.com/editorconfig-checker/editorconfig-checker/v4/cmd/editorconfig-checker@latest
 	@command -v markdownlint-cli2 >/dev/null 2>&1 || echo "Note: markdownlint-cli2 needs Node — install via 'npm i -g markdownlint-cli2'"
 	@command -v yamllint           >/dev/null 2>&1 || echo "Note: yamllint needs Python — install via 'pip install --user yamllint' or 'brew install yamllint'"
 	@command -v typos              >/dev/null 2>&1 || echo "Note: typos needs Rust or brew — install via 'cargo install typos-cli' or 'brew install typos-cli'"

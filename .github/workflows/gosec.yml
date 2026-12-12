@@ -38,19 +38,21 @@ jobs:
           cache: true
 
       - name: Run Gosec
-        # gosec releases work like this: maintainers tag e.g.
-        # v2.26.1, then push a follow-up commit on master that
-        # bumps the bundled gosec binary to that version. Pinning
-        # to the post-release master SHA is therefore *newer*
-        # than pinning to the tag itself; Renovate / pin-check
-        # keep this on the latest such SHA.
-        uses: securego/gosec@5eb1d104ef85ff2c905c877eb600e8c1dee33a22 # v2.30.0+1 (master)
-        with:
-          # G204 is excluded to mirror `.golangci.yml`: subprocess
-          # execution via internal/runner is the architectural
-          # boundary of this project, not a bug. The rule fires on
-          # every call site of the macOS-CLI shell-out path.
-          args: '-no-fail -fmt sarif -out gosec.sarif -exclude=G204 ./...'
+        # Built from source rather than through securego/gosec's
+        # action: that action runs a Docker image whose version is
+        # only bumped in a commit after each release tag, so a pin
+        # on the tag runs the previous gosec (the v2.30.0 tag ran
+        # 2.29.0). `go install` gets exactly the pinned version and
+        # builds it with this repo's Go toolchain. Bumped by
+        # Renovate (customManagers regex in renovate.json).
+        #
+        # G204 is excluded to mirror `.golangci.yml`: subprocess
+        # execution via internal/runner is the architectural
+        # boundary of this project, not a bug. The rule fires on
+        # every call site of the macOS-CLI shell-out path.
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          gosec -no-fail -fmt sarif -out gosec.sarif -exclude=G204 ./...
 
       - name: Upload SARIF
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
