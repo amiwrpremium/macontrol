@@ -163,7 +163,7 @@ again) to re-issue fresh short-ids.
 Missing brew formula. Install:
 
 ```bash
-brew install brightness blueutil terminal-notifier smctemp imagesnap
+brew install brightness blueutil terminal-notifier smctemp imagesnap nowplaying-cli
 ```
 
 Then `macontrol doctor` to verify.

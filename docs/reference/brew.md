@@ -12,7 +12,7 @@ not of brew. See [CLI](cli.md) for those.
 
 | Command | What it does |
 |---|---|
-| `brew install amiwrpremium/tap/macontrol` | First-time install. Auto-taps `amiwrpremium/homebrew-tap` if not already tapped. Pulls the five companion formulae (`brightness`, `blueutil`, `smctemp`, `imagesnap`, `terminal-notifier`) as hard deps. |
+| `brew install amiwrpremium/tap/macontrol` | First-time install. Auto-taps `amiwrpremium/homebrew-tap` if not already tapped. Pulls the six companion formulae (`brightness`, `blueutil`, `smctemp`, `imagesnap`, `terminal-notifier`, `nowplaying-cli`) as hard deps. |
 | `brew install amiwrpremium/tap/macontrol@v0.1.0` | Pin to a specific tagged version. Useful for rollback or reproducing a bug on a known release. |
 | `brew upgrade macontrol` | Update to the latest released version. Replaces the binary atomically; the running daemon keeps the old binary in memory until restarted. Pair with `brew services restart macontrol`. |
 | `brew reinstall macontrol` | Re-download and re-install the current version. Useful when the binary is corrupted, the install was interrupted, or you want to re-run the formula's install steps without bumping versions. |
@@ -43,7 +43,7 @@ does, sleep/wake behaviour — see
 | Command | What it does |
 |---|---|
 | `brew info macontrol` | Version, install state, dependencies, install path (`/opt/homebrew/Cellar/macontrol/<ver>/bin/macontrol`), formula caveats. The single most useful inspection command. |
-| `brew deps macontrol` | Print the formula's dependency tree. Shows the five companion formulae plus their transitive deps. |
+| `brew deps macontrol` | Print the formula's dependency tree. Shows the six companion formulae plus their transitive deps. |
 | `brew list macontrol` | List every file the formula installed. Includes the binary, the bundled plist template, and the sudoers sample. |
 | `brew log macontrol` | git log of the formula in the tap. Shows formula bumps over time. |
 | `brew home macontrol` | Open the project homepage in your browser (`https://github.com/amiwrpremium/macontrol`). |

@@ -165,8 +165,10 @@ brew install nowplaying-cli
 
 `macontrol`'s Homebrew formula declares `nowplaying-cli` as a
 dependency, so installing macontrol via brew pulls it in
-automatically. Otherwise the install reminder shows up in the
-dashboard until the binary lands on PATH.
+automatically. Otherwise the dashboard shows an install reminder.
+The daemon checks for `nowplaying-cli` only when it starts, so after
+installing it restart the daemon (`macontrol service stop && macontrol
+service start`, or `brew services restart macontrol`).
 
 ## Permissions
 

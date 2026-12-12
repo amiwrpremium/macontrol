@@ -215,11 +215,12 @@ See [Permissions → Sudoers](../permissions/sudoers.md).
 | `terminal-notifier` | Rich notifications (osascript fallback if missing) |
 | `smctemp` | CPU/GPU °C in System → Temperature (pressure works without it) |
 | `imagesnap` | Webcam photo |
+| `nowplaying-cli` | Music dashboard (now-playing metadata + transport control) |
 
 Install all at once:
 
 ```bash
-brew install brightness blueutil terminal-notifier smctemp imagesnap
+brew install brightness blueutil terminal-notifier smctemp imagesnap nowplaying-cli
 ```
 
 `macontrol doctor` reports which are missing.
