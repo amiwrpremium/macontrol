@@ -109,7 +109,7 @@
       "matchDepTypes": ["go-install"],
       "groupName": "github actions",
       "automerge": true,
-      "description": "CI tools pinned as `go install <module>@vX.Y.Z` (govulncheck, go-test-coverage, go-licenses) ride in the weekly github actions PR and automerge on minor/patch."
+      "description": "CI tools pinned as `go install <module>@vX.Y.Z` (govulncheck, go-test-coverage, go-licenses, gosec) ride in the weekly github actions PR and automerge on minor/patch."
     },
     {
       "matchManagers": ["custom.regex"],

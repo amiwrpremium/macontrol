@@ -257,7 +257,7 @@ weekly schedule. `.github/dependabot.yml` only covers security alerts.
 | `go` directive, minor | separate PR, `review-required` label | manual review |
 | GitHub Actions, minor/patch | grouped `chore(deps)` PR | auto-merge |
 | GitHub Actions, major | separate PR, `major` label | manual review |
-| `go install …@vX.Y.Z` tool pins in workflows (govulncheck, go-test-coverage, go-licenses) | in the GitHub Actions PR | auto-merge |
+| `go install …@vX.Y.Z` tool pins in workflows (govulncheck, go-test-coverage, go-licenses, gosec) | in the GitHub Actions PR | auto-merge |
 | a new major of a `go install` tool | waits for approval on the Dependency Dashboard | approve, then change the `/vN` import path by hand |
 
 ## Token health check

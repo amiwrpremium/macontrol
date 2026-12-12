@@ -1,7 +1,7 @@
 # Optional dev git hooks for macontrol.
 #
 # Install once:
-#   brew install lefthook   # or: go install github.com/evilmartians/lefthook@latest
+#   brew install lefthook   # or: go install github.com/evilmartians/lefthook/v2@latest
 #   lefthook install        # or: make hooks
 #
 # Run a hook on demand without committing or pushing:
