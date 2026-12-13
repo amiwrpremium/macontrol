@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.4](https://github.com/amiwrpremium/macontrol/compare/v1.0.3...v1.0.4) (2026-12-13)
+
+
+### Bug Fixes
+
+* **brew:** list sntp in the Homebrew caveats and tell users with an older sudoers file to re-run setup --reconfigure ([#22](https://github.com/amiwrpremium/macontrol/issues/22)) ([916d92c](https://github.com/amiwrpremium/macontrol/commit/916d92c90076cec5b3bdb4db1cb8bd7a0a744f4a))
+
 ## [1.0.3](https://github.com/amiwrpremium/macontrol/compare/v1.0.2...v1.0.3) (2026-12-10)
 
 
