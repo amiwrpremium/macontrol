@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.5](https://github.com/amiwrpremium/macontrol/compare/v1.0.4...v1.0.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/go-telegram/bot to v1.32.0 ([#29](https://github.com/amiwrpremium/macontrol/issues/29)) ([7f541f6](https://github.com/amiwrpremium/macontrol/commit/7f541f657ebf8c1919c510102ec9573341a40dbe))
+
 ## [1.0.4](https://github.com/amiwrpremium/macontrol/compare/v1.0.3...v1.0.4) (2026-12-13)
 
 
