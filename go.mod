@@ -3,7 +3,7 @@ module github.com/amiwrpremium/macontrol
 go 1.27.5
 
 require (
-	github.com/go-telegram/bot v1.31.1
+	github.com/go-telegram/bot v1.32.0
 	golang.org/x/term v0.49.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 )
