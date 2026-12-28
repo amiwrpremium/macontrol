@@ -51,7 +51,7 @@ jobs:
         # boundary of this project, not a bug. The rule fires on
         # every call site of the macOS-CLI shell-out path.
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
           gosec -no-fail -fmt sarif -out gosec.sarif -exclude=G204 ./...
 
       - name: Upload SARIF
